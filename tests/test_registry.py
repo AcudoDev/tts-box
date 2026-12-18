@@ -4,7 +4,7 @@ from app.providers.base import TTSProvider
 
 def _make_provider(name: str, env_var: str):
     class P(TTSProvider):
-        def list_models(self): return ["m"]
+        async def list_models(self, *, refresh=False): return ["m"]
         async def list_voices(self, model): return []
         async def synthesize(self, text, model, voice_id, language=None):
             return (b"", "audio/mpeg")

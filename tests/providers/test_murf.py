@@ -13,8 +13,8 @@ def provider():
     return MurfProvider(api_key="mk-test")
 
 
-def test_list_models(provider):
-    assert "GEN2" in provider.list_models()
+async def test_list_models(provider):
+    assert "GEN2" in await provider.list_models()
 
 
 @respx.mock

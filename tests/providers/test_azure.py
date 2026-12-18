@@ -34,8 +34,8 @@ def test_build_ssml_handles_voice_with_colon():
     assert "xml:lang='fr-FR'" in ssml
 
 
-def test_list_models(provider):
-    models = provider.list_models()
+async def test_list_models(provider):
+    models = await provider.list_models()
     assert "neural-standard" in models
     assert "neural-hd" in models
     assert "neural-multilingual" in models

@@ -8,7 +8,9 @@ BASE = "https://api.cartesia.ai"
 API_VERSION = "2024-11-13"
 TIMEOUT = httpx.Timeout(30.0)
 
-_MODELS = ["sonic-2", "sonic", "sonic-turbo"]
+# Vérifié le 2026-12-18 (docs.cartesia.ai) : sonic-3.6 = alias stable le plus récent.
+# sonic / sonic-2 / sonic-turbo ont été arrêtés en 2026.
+_MODELS = ["sonic-3.6", "sonic-3.5"]
 
 
 class CartesiaProvider(TTSProvider):
@@ -22,7 +24,7 @@ class CartesiaProvider(TTSProvider):
             "content-type": "application/json",
         }
 
-    def list_models(self) -> list[str]:
+    async def list_models(self, *, refresh: bool = False) -> list[str]:
         return list(_MODELS)
 
     async def list_voices(self, model: str) -> list[Voice]:

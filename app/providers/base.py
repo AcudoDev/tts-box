@@ -36,7 +36,8 @@ class TTSProvider(ABC):
         self.api_key = api_key
 
     @abstractmethod
-    def list_models(self) -> list[str]: ...
+    async def list_models(self, *, refresh: bool = False) -> list[str]:
+        """Models to offer. `refresh=True` bypasses any catalogue cache (↻ button)."""
 
     @abstractmethod
     async def list_voices(self, model: str) -> list[Voice]: ...

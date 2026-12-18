@@ -5,15 +5,51 @@ import httpx
 import pytest
 import respx
 
+from app.pricing import estimate_cost_usd
 from app.providers.openrouter import (
-    _PCM_ONLY_MODELS,
+    MODELS_URL,
     OpenRouterProvider,
+    _is_pcm_only,
     _wrap_pcm_as_wav,
 )
 
+# Trimmed copy of GET /api/v1/models?output_modalities=speech (shape as of 2026-12-18).
+CATALOG = {"data": [
+    {"id": "google/gemini-3.8-flash-tts", "supported_voices": ["Zephyr", "Kore"],
+     "pricing": {"prompt": "0.0000005", "completion": "0.000009"}},
+    {"id": "mistralai/voxtral-mini-tts-2603",
+     "supported_voices": ["en_paul_neutral", "gb_jane_sad", "fr_marie_neutral"],
+     "pricing": {"prompt": "0.000016", "completion": "0"}},
+    {"id": "hexgrad/kokoro-82m", "supported_voices": ["af_heart", "ff_siwis", "jf_alpha"],
+     "pricing": {"prompt": "0.00000099", "completion": "0"}},
+    {"id": "canopylabs/orpheus-3b-0.1-ft", "supported_voices": ["tara", "leo"],
+     "pricing": {"prompt": "0.000007", "completion": "0"}},
+    {"id": "deepgram/aura-2", "supported_voices": ["aura-2-agathe-fr", "aura-2-zeus-en"],
+     "pricing": {"prompt": "0.00003", "completion": "0"}},
+    {"id": "microsoft/mai-voice-2.1", "supported_voices": ["fr-FR-Soleil:MAI-Voice-2.1"],
+     "pricing": {"prompt": "0.000022", "completion": "0"}},
+    {"id": "minimax/speech-2.8-hd", "supported_voices": ["English_radiant_girl"],
+     "pricing": {"prompt": "0.0001", "completion": "0"}},
+    {"id": "fish-audio/s3-pro", "supported_voices": [],
+     "pricing": {"prompt": "0.000015", "completion": "0"}},
+    {"id": "bytedance-seed/seed-audio-1-5", "supported_voices": ["Tim"],
+     "pricing": {"prompt": "0", "completion": "0.0025"}},
+    {"id": "elevenlabs/eleven-v4", "supported_voices": ["x"],
+     "pricing": {"prompt": "0.00008", "completion": "0"}},
+    {"id": "fish-audio/s1", "supported_voices": [], "expiration_date": "2000-01-01",
+     "pricing": {"prompt": "0.000015", "completion": "0"}},
+]}
+
 
 @pytest.fixture
-def provider():
+def router():
+    with respx.mock(assert_all_called=False) as r:
+        r.get(MODELS_URL).mock(return_value=httpx.Response(200, json=CATALOG))
+        yield r
+
+
+@pytest.fixture
+def provider(router):
     return OpenRouterProvider(api_key="or-test")
 
 
@@ -33,22 +69,30 @@ def test_wrap_pcm_writes_valid_wav_header():
     assert struct.unpack_from("<I", wav, 40)[0] == len(pcm)
 
 
-def test_list_models_includes_gemini_and_sesame(provider):
-    models = provider.list_models()
-    assert "google/gemini-3.1-flash-tts-preview" in models
-    assert "sesame/csm-1b" in models
+async def test_list_models_comes_from_live_catalog(provider):
+    models = await provider.list_models()
+    assert "google/gemini-3.8-flash-tts" in models
+    assert "fish-audio/s3-pro" in models
 
 
-def test_pcm_only_set_contains_gemini():
-    assert "google/gemini-3.1-flash-tts-preview" in _PCM_ONLY_MODELS
-    assert "google/gemini-3.8-flash-tts" in _PCM_ONLY_MODELS
+async def test_direct_vendors_and_expired_models_are_skipped(provider):
+    models = await provider.list_models()
+    assert not any(m.startswith("elevenlabs/") for m in models)
+    assert "fish-audio/s1" not in models  # expiration_date in the past
 
 
-def test_dropped_models_are_gone(provider):
-    # Removed from OpenRouter (404 / no endpoints) as of 2026-09-26.
-    models = provider.list_models()
-    assert "openai/gpt-4o-mini-tts-2025-12-15" not in models
-    assert not any(m.startswith("zyphra/") for m in models)
+def test_pcm_only_is_gemini():
+    assert _is_pcm_only("google/gemini-3.8-flash-tts")
+    assert not _is_pcm_only("sesame/csm-1b")
+
+
+async def test_prices_are_registered_from_catalog(provider):
+    await provider.list_models()
+    assert estimate_cost_usd("openrouter", "deepgram/aura-2", 1000) == pytest.approx(0.03)
+    # Gemini: text tokens priced per char + audio tokens estimated.
+    assert estimate_cost_usd("openrouter", "google/gemini-3.8-flash-tts", 1000) > 0.01
+    # Undocumented unit → unknown rather than wrong.
+    assert estimate_cost_usd("openrouter", "bytedance-seed/seed-audio-1-5", 1000) is None
 
 
 @respx.mock
@@ -76,7 +120,7 @@ async def test_synthesize_pcm_wrapped_as_wav(provider):
         )
     )
     audio, mime = await provider.synthesize(
-        "salut", "google/gemini-3.1-flash-tts-preview", "Kore", language="fr"
+        "salut", "google/gemini-3.8-flash-tts", "Kore", language="fr"
     )
     assert mime == "audio/wav"
     assert audio[:4] == b"RIFF"
@@ -94,7 +138,7 @@ async def test_gemini_forces_pcm_format(provider):
             headers={"content-type": "audio/pcm;rate=24000;channels=1"},
         )
     )
-    await provider.synthesize("x", "google/gemini-3.1-flash-tts-preview", "Kore")
+    await provider.synthesize("x", "google/gemini-3.8-flash-tts", "Kore")
     body = json.loads(route.calls.last.request.content)
     assert body["response_format"] == "pcm"
 
@@ -108,44 +152,28 @@ async def test_synthesize_http_error(provider):
         await provider.synthesize("x", "sesame/csm-1b", "nova")
 
 
-async def test_list_voices_gemini_has_30_generalist(provider):
-    voices = await provider.list_voices("google/gemini-3.1-flash-tts-preview")
-    assert len(voices) == 30
+async def test_list_voices_gemini_are_generalists(provider):
+    voices = await provider.list_voices("google/gemini-3.8-flash-tts")
+    assert [v.id for v in voices] == ["Zephyr", "Kore"]
     assert all(v.language is None for v in voices)
-    assert any(v.id == "Kore" for v in voices)
 
 
-async def test_list_voices_voxtral_has_french_marie(provider):
-    # Verified preset ids from Mistral's official hosted demo (gb_/en_/fr_ scheme).
-    voices = await provider.list_voices("mistralai/voxtral-mini-tts-2603")
-    ids = {v.id for v in voices}
-    assert "fr_marie_neutral" in ids
-    assert "en_paul_neutral" in ids
-    marie = next(v for v in voices if v.id == "fr_marie_neutral")
-    assert marie.language == "fr"
+async def test_voice_languages_are_derived(provider):
+    async def lang(model, vid):
+        return next(v for v in await provider.list_voices(model) if v.id == vid).language
 
-
-async def test_list_voices_kokoro_derives_language_from_prefix(provider):
-    voices = await provider.list_voices("hexgrad/kokoro-82m")
-    assert len(voices) == 54  # Verified full Kokoro preset catalogue
-    siwis = next(v for v in voices if v.id == "ff_siwis")
-    assert siwis.language == "fr"
-    # Prefix → language: 'a'/'b' English, 'j' Japanese, 'z' Mandarin.
-    assert next(v for v in voices if v.id == "af_heart").language == "en"
-    assert next(v for v in voices if v.id == "jf_alpha").language == "ja"
-    assert next(v for v in voices if v.id == "zf_xiaobei").language == "zh"
-
-
-async def test_list_voices_orpheus_has_7_english(provider):
-    # Verified against OpenRouter's live supported_voices (7, English-only).
-    voices = await provider.list_voices("canopylabs/orpheus-3b-0.1-ft")
-    assert {v.id for v in voices} == {"tara", "leah", "jess", "leo", "dan", "mia", "zac"}
-    assert all(v.language == "en" for v in voices)
+    assert await lang("mistralai/voxtral-mini-tts-2603", "fr_marie_neutral") == "fr"
+    assert await lang("mistralai/voxtral-mini-tts-2603", "gb_jane_sad") == "en"
+    assert await lang("hexgrad/kokoro-82m", "ff_siwis") == "fr"
+    assert await lang("hexgrad/kokoro-82m", "jf_alpha") == "ja"
+    assert await lang("canopylabs/orpheus-3b-0.1-ft", "tara") == "en"
+    assert await lang("minimax/speech-2.8-hd", "English_radiant_girl") == "en"
+    assert await lang("bytedance-seed/seed-audio-1-5", "Tim") is None
 
 
 async def test_every_model_has_at_least_one_voice(provider):
     # The catalogue hides models without voices, so each model must expose ≥ 1.
-    for m in provider.list_models():
+    for m in await provider.list_models():
         assert await provider.list_voices(m), m
 
 
@@ -156,19 +184,18 @@ async def test_list_voices_deepgram_language_from_suffix(provider):
 
 
 async def test_list_voices_mai_language_from_locale(provider):
-    voices = await provider.list_voices("microsoft/mai-voice-2")
-    soleil = next(v for v in voices if v.id == "fr-FR-Soleil:MAI-Voice-2")
+    voices = await provider.list_voices("microsoft/mai-voice-2.1")
+    soleil = next(v for v in voices if v.id == "fr-FR-Soleil:MAI-Voice-2.1")
     assert (soleil.name, soleil.language) == ("Soleil", "fr")
 
 
-@respx.mock
-async def test_default_voice_is_omitted_from_request(provider):
+async def test_default_voice_is_omitted_from_request(provider, router):
     # Fish Audio has no named voices → single "Default" voice with empty id.
-    assert [v.id for v in await provider.list_voices("fish-audio/s2.1-pro")] == [""]
-    route = respx.post("https://openrouter.ai/api/v1/audio/speech").mock(
+    assert [v.id for v in await provider.list_voices("fish-audio/s3-pro")] == [""]
+    route = router.post("https://openrouter.ai/api/v1/audio/speech").mock(
         return_value=httpx.Response(200, content=b"MP3", headers={"content-type": "audio/mpeg"})
     )
-    await provider.synthesize("hi", "fish-audio/s2.1-pro", "")
+    await provider.synthesize("hi", "fish-audio/s3-pro", "")
     assert "voice" not in json.loads(route.calls.last.request.content)
 
 
