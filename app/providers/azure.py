@@ -61,7 +61,7 @@ class AzureSpeechProvider(TTSProvider):
         # Region is the second piece of config required for Azure.
         self.region = os.getenv("AZURE_SPEECH_REGION", "westeurope")
 
-    def list_models(self) -> list[str]:
+    async def list_models(self, *, refresh: bool = False) -> list[str]:
         return list(_MODELS)
 
     async def list_voices(self, model: str) -> list[Voice]:

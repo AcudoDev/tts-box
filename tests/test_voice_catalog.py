@@ -55,7 +55,7 @@ class _Counter(TTSProvider):
         super().__init__(api_key="k")
         self.calls = 0
 
-    def list_models(self): return ["m1", "m2"]
+    async def list_models(self, *, refresh=False): return ["m1", "m2"]
     async def list_voices(self, model):
         self.calls += 1
         return [Voice(id=f"{model}-v", name="V")]
@@ -71,7 +71,7 @@ class _Boom(TTSProvider):
     def __init__(self):
         super().__init__(api_key="k")
 
-    def list_models(self): return ["m"]
+    async def list_models(self, *, refresh=False): return ["m"]
     async def list_voices(self, model):
         raise RuntimeError("bad key")
     async def synthesize(self, *a, **k): return (b"", "audio/mpeg")

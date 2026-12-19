@@ -4,6 +4,7 @@ import httpx
 import pytest
 import respx
 
+from app.pricing import estimate_cost_usd
 from app.providers.elevenlabs import ElevenLabsProvider
 
 
@@ -55,9 +56,23 @@ async def test_list_voices_parses_response(provider):
     assert voices[1].language is None
 
 
-def test_list_models_returns_known_models(provider):
-    models = provider.list_models()
-    assert "eleven_multilingual_v2" in models
+@respx.mock
+async def test_list_models_reads_live_tts_models_and_prices(provider):
+    respx.get("https://api.elevenlabs.io/v1/models").mock(
+        return_value=httpx.Response(200, json=[
+            {"model_id": "eleven_v4", "can_do_text_to_speech": True,
+             "model_rates": {"character_cost_multiplier": 1.0}},
+            {"model_id": "eleven_flash_v2_5", "can_do_text_to_speech": True,
+             "model_rates": {"character_cost_multiplier": 0.5}},
+            {"model_id": "eleven_english_sts_v2", "can_do_text_to_speech": False},
+        ])
+    )
+    assert await provider.list_models() == ["eleven_v4", "eleven_flash_v2_5"]
+    assert estimate_cost_usd("elevenlabs", "eleven_v4", 1000) == pytest.approx(0.22)
+    assert estimate_cost_usd("elevenlabs", "eleven_flash_v2_5", 1000) == pytest.approx(0.11)
+    # Cached: a second call doesn't hit the API again.
+    await provider.list_models()
+    assert respx.calls.call_count == 1
 
 
 @respx.mock

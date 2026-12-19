@@ -21,7 +21,7 @@ class OpenAIProvider(TTSProvider):
     api_key_env = "OPENAI_API_KEY"
     voices_depend_on_model = True
 
-    def list_models(self) -> list[str]:
+    async def list_models(self, *, refresh: bool = False) -> list[str]:
         return list(_MODELS)
 
     async def list_voices(self, model: str) -> list[Voice]:

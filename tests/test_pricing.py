@@ -1,4 +1,4 @@
-from app.pricing import estimate_cost_usd
+from app.pricing import estimate_cost_usd, set_rate
 
 
 def test_known_provider_model_returns_cost():
@@ -24,8 +24,8 @@ def test_zero_chars_zero_cost():
     assert estimate_cost_usd("openai", "tts-1", 0) == 0.0
 
 
-def test_elevenlabs_flash_cheaper_than_v3():
-    long_text = 5000
-    v3 = estimate_cost_usd("elevenlabs", "eleven_v3", long_text)
-    flash = estimate_cost_usd("elevenlabs", "eleven_flash_v2_5", long_text)
-    assert flash < v3
+def test_live_rate_overrides_and_can_be_unknown():
+    set_rate("test-prov", "m", 0.5)
+    assert estimate_cost_usd("test-prov", "m", 2000) == 1.0
+    set_rate("test-prov", "m", None)
+    assert estimate_cost_usd("test-prov", "m", 2000) is None

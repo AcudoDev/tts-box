@@ -14,7 +14,7 @@ class FakeProvider(TTSProvider):
         self._fail = fail
         self._delay = delay
 
-    def list_models(self): return ["m"]
+    async def list_models(self, *, refresh=False): return ["m"]
     async def list_voices(self, model): return []
 
     async def synthesize(self, text, model, voice_id, language=None):

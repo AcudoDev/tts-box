@@ -55,7 +55,7 @@ async def fetch_all(
     """{provider_name: {model: [Voice]}} — parallélisé, caché (TTL 1 h)."""
     async def _one(name: str, provider: TTSProvider) -> tuple[str, dict[str, list[Voice]]]:
         try:
-            models = provider.list_models()
+            models = await provider.list_models(refresh=refresh)
             if not provider.voices_depend_on_model and models:
                 # Same list for every model: fetch/cache it once, under models[0].
                 shared = await _voices_for(name, provider, models[0], refresh=refresh)

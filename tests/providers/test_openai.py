@@ -29,8 +29,8 @@ async def test_synthesize_posts_correctly(provider):
     assert body["response_format"] == "mp3"
 
 
-def test_list_models(provider):
-    models = provider.list_models()
+async def test_list_models(provider):
+    models = await provider.list_models()
     assert "tts-1" in models
     assert "tts-1-hd" in models
     # OpenRouter dropped gpt-4o-mini-tts, so it is served directly again.

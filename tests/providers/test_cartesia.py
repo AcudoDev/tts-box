@@ -29,9 +29,9 @@ async def test_synthesize_posts_correctly(provider):
     assert body["output_format"]["container"] == "mp3"
 
 
-def test_list_models(provider):
-    models = provider.list_models()
-    assert "sonic-2" in models
+async def test_list_models(provider):
+    models = await provider.list_models()
+    assert models[0] == "sonic-3.6"
 
 
 @respx.mock
