@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -61,11 +62,16 @@ class _Session:
     tasks: list[asyncio.Task] = field(default_factory=list)
 
 
+# Called with (session_id, text, selection, result) once a clip is generated.
+OnDone = Callable[[str, str, Selection, "Result"], None]
+
+
 class Synthesizer:
     """In-memory orchestrator. Single active session (mono-user, local)."""
 
-    def __init__(self) -> None:
+    def __init__(self, on_done: OnDone | None = None) -> None:
         self._session: _Session | None = None
+        self._on_done = on_done
 
     def _current(self, session_id: str) -> _Session | None:
         session = self._session
@@ -120,6 +126,12 @@ class Synthesizer:
                 latency_ms=int((time.monotonic() - start) * 1000),
                 error_msg=_format_error(e),
             )
+            return
+        if self._on_done:
+            try:
+                self._on_done(session.id, text, sel, session.results[option_id])
+            except Exception as e:  # saving must never turn a paid clip into an error
+                print(f"[synthesizer] on_done failed: {e}")
 
     def get(self, session_id: str, option_id: str) -> Result | None:
         session = self._current(session_id)

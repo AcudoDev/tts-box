@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -33,7 +34,7 @@ templates.env.globals["css_version"] = int((ROOT / "static" / "style.css").stat(
 
 
 PROVIDERS = load_providers()
-SYNTH = Synthesizer()
+SYNTH = Synthesizer(on_done=lambda *a: _save_clip(*a))
 
 DEFAULT_LANG = "en"
 
@@ -116,6 +117,26 @@ def _download_name(label: str, provider: str, ext: str) -> str:
     base = re.sub(r"[^\w\-. ]", "", f"{label}-{provider}")
     base = re.sub(r"\s+", " ", base).strip().rstrip(".")
     return f"{base or 'audio'}.{ext}"
+
+
+# Every generated clip is also written here, so it survives a server restart and can be
+# played or downloaded again without paying for a new generation.
+OUTPUTS = ROOT.parent / "outputs"
+
+
+def _session_dir(session_id: str) -> Path | None:
+    return next(iter(sorted(OUTPUTS.glob(f"*_{session_id}"))), None) if OUTPUTS.exists() else None
+
+
+def _save_clip(session_id: str, text: str, sel: Selection, res) -> None:
+    folder = _session_dir(session_id)
+    if folder is None:
+        folder = OUTPUTS / f"{datetime.now():%Y-%m-%d_%H%M%S}_{session_id}"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "texte.txt").write_text(text, encoding="utf-8")
+    ext = _ext_for(res.mime)
+    name = _download_name(f"{sel.label}-{sel.provider}", sel.model.split("/")[-1], ext)
+    (folder / f"{sel.id}__{name}").write_bytes(res.audio)
 
 
 async def _voices_context(lang: str, *, refresh: bool = False) -> dict:
@@ -228,6 +249,13 @@ async def retry(request: Request, session_id: str, option_id: str):
 @app.get("/audio/{session_id}/{option_id}.{ext}")
 async def audio(session_id: str, option_id: str, ext: str):
     res = SYNTH.get(session_id, option_id)
-    if res is None or res.status != "done" or res.audio is None:
-        raise HTTPException(404, "audio not available")
-    return Response(content=res.audio, media_type=res.mime or "audio/mpeg")
+    if res is not None and res.status == "done" and res.audio is not None:
+        return Response(content=res.audio, media_type=res.mime or "audio/mpeg")
+    # Not in memory (server restarted, or a newer generation replaced it): use the saved copy.
+    if re.fullmatch(r"\w+", session_id) and re.fullmatch(r"\w+", option_id):
+        folder = _session_dir(session_id)
+        saved = next(folder.glob(f"{option_id}__*"), None) if folder else None
+        if saved:
+            mime = next((m for m, e in _MIME_TO_EXT.items() if e == saved.suffix[1:]), None)
+            return Response(content=saved.read_bytes(), media_type=mime or "audio/mpeg")
+    raise HTTPException(404, "audio not available")
