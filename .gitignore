@@ -8,3 +8,4 @@ __pycache__/
 .claude/
 .playwright-mcp/
 docs/superpowers/
+outputs/

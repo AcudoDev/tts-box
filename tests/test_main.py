@@ -45,3 +45,26 @@ def test_voices_route_filters_by_language_query_param():
         r2 = client.get("/voices?language=de")
         assert "Katja" in r2.text
         assert "Denise" not in r2.text
+
+
+def test_clip_saved_to_disk_is_served_after_restart(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app import main
+    from app.synthesizer import Result
+    from app.voice_catalog import Selection
+
+    monkeypatch.setattr(main, "OUTPUTS", tmp_path)
+    sel = Selection(id="abc123", label="Zephyr", provider="openrouter",
+                    model="google/gemini-3.8-flash-tts", voice="Zephyr", language="fr")
+    main._save_clip("s1", "Bonjour", sel, Result(status="done", audio=b"WAVDATA",
+                                                   mime="audio/wav"))
+    folder = next(tmp_path.glob("*_s1"))
+    assert (folder / "texte.txt").read_text(encoding="utf-8") == "Bonjour"
+    assert [p.name for p in folder.glob("abc123__*")] == [
+        "abc123__Zephyr-openrouter-gemini-3.8-flash-tts.wav"
+    ]
+    # Memory is empty (as after a restart): the route falls back to the saved file.
+    r = TestClient(main.app).get("/audio/s1/abc123.wav")
+    assert r.status_code == 200 and r.content == b"WAVDATA"
+    assert TestClient(main.app).get("/audio/s1/nope.wav").status_code == 404

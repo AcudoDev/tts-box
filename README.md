@@ -29,7 +29,7 @@ Pick a language, browse **every voice** your configured providers expose, tick a
 - 📱 **Mobile-first & responsive** — designed for a phone first; sticky filter bar and a sticky **Generate** button always within thumb's reach.
 - ♿ **Accessible** — keyboard navigation, screen-reader live regions, visible focus rings, `prefers-reduced-motion`.
 - 🧩 **One-file providers** — add a TTS provider in a single Python file plus one line in the registry.
-- 🔒 **Local & private** — no accounts, no database, audio is ephemeral, your API keys never leave your `.env`.
+- 🔒 **Local & private** — no accounts, no database, your API keys never leave your `.env`.
 - 🛠️ **Zero build step** — FastAPI + HTMX + vanilla CSS. No bundler, no `npm`, no framework.
 
 ## 🚀 Quick start
@@ -66,7 +66,7 @@ Put the keys for the providers you want in `.env` (copy from `.env.example`):
 3. **Type your text** and click **Generate** (or press `Ctrl+Enter`).
 4. **Listen.** Cards stream in as each provider responds — play, compare latency & cost, and **↓ DL** to download.
 
-> Audio is **ephemeral**: a new generation replaces the previous one, and stopping the server clears everything.
+> Every clip is also saved in `outputs/<date>_<session>/` (with the text in `texte.txt`), so it can still be played or downloaded after a restart without paying again. Delete that folder whenever you like.
 
 ## 🧩 Add a provider
 
