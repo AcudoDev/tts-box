@@ -98,9 +98,18 @@ def _is_expired(model: dict) -> bool:
     return bool(exp) and str(exp) <= date.today().isoformat()
 
 
+# Models that only accept response_format=pcm. Gemini is known up front; any other
+# model that rejects mp3 (e.g. HeyGen) is added here the first time it does, and the
+# request is retried in pcm — so new pcm-only models need no code change.
+_pcm_only_learned: set[str] = set()
+
+
 def _is_pcm_only(model: str) -> bool:
-    """Gemini TTS only supports response_format=pcm. The rest accept mp3."""
-    return model.startswith("google/gemini-")
+    return model.startswith("google/gemini-") or model in _pcm_only_learned
+
+
+def _rejects_mp3(r: httpx.Response) -> bool:
+    return r.status_code == 400 and "pcm" in r.text.lower() and "mp3" in r.text.lower()
 
 
 _PCM_RE = re.compile(r"rate=(\d+).*?channels=(\d+)", re.IGNORECASE)
@@ -158,23 +167,23 @@ class OpenRouterProvider(TTSProvider):
     async def synthesize(
         self, text: str, model: str, voice_id: str, language: str | None = None
     ) -> tuple[bytes, str]:
-        response_format = "pcm" if _is_pcm_only(model) else "mp3"
         body = {
             "model": model,
             "input": text,
-            "response_format": response_format,
+            "response_format": "pcm" if _is_pcm_only(model) else "mp3",
         }
         if voice_id:  # empty = model's default voice (Fish Audio, Seed Audio)
             body["voice"] = voice_id
+        headers = {
+            "authorization": f"Bearer {self.api_key}",
+            "content-type": "application/json",
+        }
         async with httpx.AsyncClient(timeout=TIMEOUT) as client:
-            r = await client.post(
-                URL,
-                headers={
-                    "authorization": f"Bearer {self.api_key}",
-                    "content-type": "application/json",
-                },
-                json=body,
-            )
+            r = await client.post(URL, headers=headers, json=body)
+            if body["response_format"] == "mp3" and _rejects_mp3(r):
+                _pcm_only_learned.add(model)
+                body["response_format"] = "pcm"
+                r = await client.post(URL, headers=headers, json=body)
             r.raise_for_status()
             content_type = r.headers.get("content-type", "audio/mpeg")
             audio = r.content

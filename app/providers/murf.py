@@ -9,7 +9,8 @@ from app.providers.base import TTSProvider, Voice, locale_from_voice_id
 URL = "https://api.murf.ai/v1/speech/generate"
 TIMEOUT = httpx.Timeout(30.0)
 
-_MODELS = ["GEN2"]
+# Vérifié le 2026-12-19 : /v1/speech/generate refuse GEN2 (« Possible values: GEN3 »).
+_MODELS = ["GEN3"]
 
 # ISO 639-1 → Murf locale (fr → fr-FR). Used when no locale is encoded in voiceId
 # (Murf voiceIds are usually locale-prefixed, e.g. "fr-FR-axel").

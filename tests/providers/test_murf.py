@@ -14,7 +14,7 @@ def provider():
 
 
 async def test_list_models(provider):
-    assert "GEN2" in await provider.list_models()
+    assert "GEN3" in await provider.list_models()
 
 
 @respx.mock
@@ -24,7 +24,7 @@ async def test_synthesize_decodes_base64_audio(provider):
     route = respx.post("https://api.murf.ai/v1/speech/generate").mock(
         return_value=httpx.Response(200, json={"encodedAudio": encoded, "audioLengthInSeconds": 1.2})
     )
-    audio, mime = await provider.synthesize("salut", "GEN2", "fr-FR-axel", language="fr")
+    audio, mime = await provider.synthesize("salut", "GEN3", "fr-FR-axel", language="fr")
     assert audio == raw
     assert mime == "audio/mpeg"
 
@@ -33,7 +33,7 @@ async def test_synthesize_decodes_base64_audio(provider):
     body = json.loads(req.content)
     assert body["text"] == "salut"
     assert body["voiceId"] == "fr-FR-axel"
-    assert body["modelVersion"] == "GEN2"
+    assert body["modelVersion"] == "GEN3"
     assert body["format"] == "MP3"
     assert body["encodeAsBase64"] is True
     assert body["locale"] == "fr-FR"
@@ -49,7 +49,7 @@ async def test_synthesize_locale_fallback(provider, voice_id, language, locale):
     route = respx.post("https://api.murf.ai/v1/speech/generate").mock(
         return_value=httpx.Response(200, json={"encodedAudio": base64.b64encode(b"x").decode()})
     )
-    await provider.synthesize("hi", "GEN2", voice_id, language=language)
+    await provider.synthesize("hi", "GEN3", voice_id, language=language)
     assert json.loads(route.calls.last.request.content).get("locale") == locale
 
 
@@ -59,7 +59,7 @@ async def test_synthesize_missing_audio_raises(provider):
         return_value=httpx.Response(200, json={"audioFile": "https://cdn.murf.ai/abc.mp3"})
     )
     with pytest.raises(RuntimeError, match="encodedAudio"):
-        await provider.synthesize("hi", "GEN2", "en-US-natalie")
+        await provider.synthesize("hi", "GEN3", "en-US-natalie")
 
 
 @respx.mock
@@ -68,7 +68,7 @@ async def test_synthesize_http_error(provider):
         return_value=httpx.Response(401, json={"error": "invalid key"})
     )
     with pytest.raises(httpx.HTTPStatusError):
-        await provider.synthesize("hi", "GEN2", "Natalie")
+        await provider.synthesize("hi", "GEN3", "Natalie")
 
 
 @respx.mock
@@ -79,7 +79,7 @@ async def test_list_voices_parses_locale_to_language(provider):
             {"voiceId": "en-US-natalie", "displayName": "Natalie", "locale": "en-US", "gender": "Female"},
         ])
     )
-    voices = await provider.list_voices("GEN2")
+    voices = await provider.list_voices("GEN3")
     assert len(voices) == 2
     axel = next(v for v in voices if v.id == "fr-FR-axel")
     assert axel.name == "Axel"

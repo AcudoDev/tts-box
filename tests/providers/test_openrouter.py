@@ -201,3 +201,24 @@ async def test_default_voice_is_omitted_from_request(provider, router):
 
 def test_provider_voices_depend_on_model(provider):
     assert provider.voices_depend_on_model is True
+
+
+async def test_mp3_rejected_retries_in_pcm_and_remembers(provider, router):
+    calls = []
+
+    def reply(request):
+        fmt = json.loads(request.content)["response_format"]
+        calls.append(fmt)
+        if fmt == "mp3":
+            return httpx.Response(
+                400, json={"error": {"message": 'response_format "mp3" is not supported '
+                                                "by this provider. Supported: pcm."}}
+            )
+        return httpx.Response(200, content=b"\x00\x00",
+                              headers={"content-type": "audio/pcm;rate=24000;channels=1"})
+
+    router.post("https://openrouter.ai/api/v1/audio/speech").mock(side_effect=reply)
+    audio, mime = await provider.synthesize("hi", "heygen/heygen-voice-1", "nadine")
+    assert mime == "audio/wav" and calls == ["mp3", "pcm"]
+    await provider.synthesize("hi", "heygen/heygen-voice-1", "nadine")
+    assert calls == ["mp3", "pcm", "pcm"]  # learned: no second mp3 attempt

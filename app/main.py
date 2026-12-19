@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 from typing import Annotated
 
+import truststore
 from dotenv import load_dotenv
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
@@ -15,6 +16,10 @@ from app.registry import load_providers
 from app.synthesizer import Synthesizer
 from app.voice_catalog import Selection, option_id
 
+# Verify HTTPS against the OS trust store instead of certifi's bundle, so the app works
+# behind antivirus or corporate TLS inspection (e.g. Kaspersky) whose root CA is only
+# installed in the system store. Runs before any HTTPS request (clients are per call).
+truststore.inject_into_ssl()
 load_dotenv()
 
 ROOT = Path(__file__).resolve().parent
