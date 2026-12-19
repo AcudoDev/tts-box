@@ -18,8 +18,8 @@ _PRICE_PER_1K_CHARS: dict[tuple[str, str], float] = {
     ("openai", "tts-1"):           0.015,   # $15/1M chars
     ("openai", "tts-1-hd"):        0.030,   # $30/1M chars
 
-    # --- Murf (Creator plan, ~$0.20/1k chars on subscription) ---
-    ("murf", "GEN2"): 0.200,
+    # --- Murf (Creator plan, ~$0.20/1k chars on subscription; Gen2 rate, Gen3 not published) ---
+    ("murf", "GEN3"): 0.200,
 
     # --- Azure Speech (Neural Standard $16/1M chars on S0; F0 tier = 0.5M chars free/month) ---
     ("azure", "neural-standard"):     0.016,
