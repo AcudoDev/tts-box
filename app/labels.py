@@ -23,7 +23,7 @@ _EDITORS = {
 _WORDS = {
     "tts": "TTS", "hd": "HD", "mai": "MAI", "csm": "CSM", "gpt": "GPT", "ft": "FT",
     "assemblyai": "AssemblyAI", "heygen": "HeyGen", "stepaudio": "StepAudio",
-    "gen3": "Gen3", "82m": "82M", "1b": "1B", "3b": "3B",
+    "gen3": "Gen3", "82m": "82M", "1b": "1B", "1.7b": "1.7B", "3b": "3B",
 }
 
 
