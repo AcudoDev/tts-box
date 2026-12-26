@@ -31,6 +31,23 @@ function render(el, html) {
   if (key) el.querySelector(`[data-k="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
 }
 
+/** For lists redrawn by the poll: leave identical markup alone, and wait for the end of a
+ *  press, otherwise the button vanishes between pointerdown and click and the click is lost. */
+const pressed = { el: null, later: new Map() };
+addEventListener("pointerdown", e => { pressed.el = e.target; }, true);
+for (const type of ["pointerup", "pointercancel"]) addEventListener(type, () => setTimeout(() => {
+  pressed.el = null;
+  pressed.later.forEach((html, el) => renderLive(el, html));
+  pressed.later.clear();
+}), true);
+const drawn = new WeakMap();
+function renderLive(el, html) {
+  if (el.contains(pressed.el)) return pressed.later.set(el, html);
+  if (drawn.get(el) === html) return;
+  drawn.set(el, html);
+  render(el, html);
+}
+
 /* ── Money ─────────────────────────────────────────────────────────────── */
 
 const CHARS_PER_HOUR = 54000;      // about 15 characters per second of speech
@@ -77,6 +94,7 @@ async function loadCatalog(refresh = false) {
     catalog = await api(`catalog?language=${encodeURIComponent(lang)}&refresh=${refresh}`);
   } catch {
     $("empty").textContent = "TTS Box ne répond pas. Vérifie que l'application est lancée, puis recharge la page.";
+    $("chosen").textContent = "Aucun modèle chargé";
     return;
   } finally {
     $("refresh").disabled = false;
@@ -87,9 +105,10 @@ async function loadCatalog(refresh = false) {
 
   const untouched = !$("text").value.trim() || Object.values(samples).includes($("text").value);
   samples = { "Phrase neutre": catalog.sample, ...(lang === "fr" ? FRENCH_TEXTS : {}) };
-  if (untouched) $("text").value = catalog.sample;
+  if (untouched) $("text").value = (!$("text").value && store.get("text", null)) || catalog.sample;
   $("samples").innerHTML = Object.keys(samples).map(k => `<button class="b" data-sample="${k}">${k}</button>`).join("");
   drawProviders();
+  readPast();
   drawCatalog();
   drawCost();
 }
@@ -124,10 +143,37 @@ const activeTokens = () => catalog.models.flatMap(m => chosenOf(m).map(v => toke
 const keyOf = m => `${m.provider}|${m.model}`;
 
 const DAY = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeZone: "UTC" });
+const SHORT_DAY = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeZone: "UTC" });
+const shortDate = m => !m.date ? "<small>date inconnue</small>"
+  : `<small>${m.date.kind === "released" ? "sorti le" : "ajouté le"}</small>${SHORT_DAY.format(new Date(m.date.day))}`;
 const dated = m => !m.date ? "date inconnue"
-  : (m.date.kind === "released" ? "sorti le " : "ajouté sur OpenRouter le ") + DAY.format(new Date(m.date.day)).replace(/^1 /, "1er ");
+  : (m.date.kind === "released" ? "sorti le " : "ajouté le ") + DAY.format(new Date(m.date.day)).replace(/^1 /, "1er ");
 
-function drawCatalog() {
+/** What past comparisons say of each model and voice, in the current language. Older folders
+ *  name the model without its vendor: match on the last part of the name. */
+const shortKey = x => `${x.provider}|${x.model.split("/").pop()}`;
+let past = { models: new Map(), voices: new Map() };
+function readPast() {
+  past = { models: new Map(), voices: new Map() };
+  for (const s of sessions) if (!s.language || s.language === $("lang").value) for (const c of s.clips) {
+    if (c.status === "pending") continue;
+    const m = past.models.get(shortKey(c)) ?? { heard: 0, notes: [] };
+    if (c.status === "done") m.heard++;
+    if (s.ratings[c.id]) {
+      m.notes.push(s.ratings[c.id]);
+      if (c.voice != null) past.voices.set(clipToken(c), [...(past.voices.get(clipToken(c)) ?? []), s.ratings[c.id]]);
+    }
+    past.models.set(shortKey(c), m);
+  }
+}
+const mean = notes => mark(notes.reduce((a, b) => a + b) / notes.length);
+function verdict(m) {
+  const p = past.models.get(shortKey(m));
+  return !p ? '<span class="new">Jamais testé</span>' : p.notes.length ? `<span class="note">${mean(p.notes)}</span>`
+    : p.heard ? "Testé, pas noté" : "Toujours en échec";
+}
+
+function listed() {
   const q = $("search").value.trim().toLowerCase();
   const only = $("only").getAttribute("aria-pressed") === "true";
   const has = text => text.toLowerCase().includes(q);
@@ -144,20 +190,24 @@ function drawCatalog() {
     price: (a, b) => (a.usd_per_1k ?? 1e9) - (b.usd_per_1k ?? 1e9),
     editor: () => 0,
   }[$("order").value];
-  rows.sort((a, b) => by(a.m, b.m)
+  return rows.sort((a, b) => by(a.m, b.m)
     || a.m.editor.localeCompare(b.m.editor) || a.m.name.localeCompare(b.m.name));
+}
+function drawCatalog() {
+  const rows = listed(), q = $("search").value.trim(), only = $("only").getAttribute("aria-pressed") === "true";
 
   render($("catalog"), rows.map(({ m, voices, open }) => {
     const chosen = chosenOf(m), k = esc(keyOf(m)), first = chosen[0] || defaultVoice(m) || voices[0];
     const names = chosen.length > 1 ? plural(chosen.length, "voix choisie", "voix choisies") : "voix " + esc(voiceName(first.name));
     const via = m.provider === "openrouter" ? "" : ", accès direct";
     return `<li class="${chosen.length ? "on" : ""}"><div class="mod">
-      <label><input type="checkbox" data-k="m${k}" data-model="${k}" ${chosen.length ? "checked" : ""}><span><b>${esc(m.name)}</b><small>${esc(m.editor)}${via}, ${names}</small><small>${dated(m)}</small></span></label>
+      <label><input type="checkbox" data-k="m${k}" data-model="${k}" ${chosen.length ? "checked" : ""}><span><b>${esc(m.name)} <span class="past">${verdict(m)}</span></b><small>${esc(m.editor)}${via}, ${names}</small></span></label>
+      <span class="day" title="${esc(dated(m))}">${shortDate(m)}</span>
       <span class="num">${usd(perHour(m))}${perHour(m) ? "<br><small> par heure</small>" : ""}</span>
-      ${m.voices.length > 1 ? `<button class="b" data-k="o${k}" data-open="${k}" aria-expanded="${!!open}">${m.voices.length} voix</button>` : "<span></span>"}
+      ${m.voices.length > 1 ? `<button class="b" data-k="o${k}" data-open="${k}" aria-expanded="${!!open}" aria-label="${m.voices.length} voix de ${esc(m.name)}">${m.voices.length} voix</button>` : "<span></span>"}
     </div>${open ? `<div class="vs"><ul>${voices.slice(0, SHOWN_VOICES).map(v => {
       const t = esc(token(m, v)), g = { female: ", femme", male: ", homme" }[v.gender] || "";
-      return `<li><label><input type="checkbox" data-k="v${t}" data-voice="${t}" ${selected.has(token(m, v)) ? "checked" : ""}><span>${esc(v.name)}<small>${g}</small></span></label></li>`;
+      return `<li><label><input type="checkbox" data-k="v${t}" data-voice="${t}" ${selected.has(token(m, v)) ? "checked" : ""}><span>${esc(v.name)}<small>${g}</small>${past.voices.has(token(m, v)) ? ` <b class="note">${mean(past.voices.get(token(m, v)))}</b>` : ""}</span></label></li>`;
     }).join("")}</ul>${voices.length > SHOWN_VOICES ? `<p class="soft">${voices.length - SHOWN_VOICES} autres voix : cherche un nom pour les trouver.</p>` : ""}</div>` : ""}</li>`;
   }).join(""));
   $("empty").textContent = rows.length ? "" : !catalog.models.length ? "Aucun modèle disponible. Ajoute au moins une clé dans le fichier .env, puis relance l'application."
@@ -169,6 +219,7 @@ function drawCost() {
   const n = $("text").value.length;
   const picked = catalog.models.flatMap(m => chosenOf(m).map(() => m));
   const unknown = picked.filter(m => m.usd_per_1k == null).length;
+  if ($("text").value.trim()) store.set("text", $("text").value);
   const total = picked.reduce((s, m) => s + (m.usd_per_1k || 0) * n / 1000, 0);
   $("chars").textContent = `${plural(n, "caractère")}, environ ${plural(Math.max(1, Math.round(n / 15)), "seconde")} de parole`;
   $("chosen").textContent = picked.length > 1 ? `${picked.length} voix choisies` : `${picked.length} voix choisie`;
@@ -176,6 +227,7 @@ function drawCost() {
     : `Coût estimé ${usd(total)}` + (unknown ? `, plus ${unknown} au prix inconnu` : "");
   const blocked = !picked.length || !$("text").value.trim();
   $("generate").disabled = blocked;
+  $("clear").hidden = !picked.length;
   $("generate").textContent = blocked ? "Générer" : confirming ? `Confirmer pour ${usd(total)}` : `Générer ${picked.length} voix`;
   return total;
 }
@@ -193,27 +245,30 @@ function bestTokens(list) {
   }
   return Object.keys(sums).filter(t => sums[t].reduce((a, b) => a + b) / sums[t].length >= 4);
 }
+const shownModels = () => listed().map(r => r.m).filter(defaultVoice);   // presets follow the search
 const PICKS = {
-  "Une voix par modèle": () => catalog.models.filter(defaultVoice).map(m => token(m, defaultVoice(m))),
-  "Les 8 moins chères": () => catalog.models.filter(m => m.usd_per_1k != null && defaultVoice(m))
+  "8 récents jamais testés": () => shownModels().filter(m => !past.models.has(shortKey(m)))
+    .sort((a, b) => (b.date?.day || "").localeCompare(a.date?.day || "")).slice(0, 8).map(m => token(m, defaultVoice(m))),
+  "Une voix par modèle": () => shownModels().map(m => token(m, defaultVoice(m))),
+  "Les 8 moins chères": () => shownModels().filter(m => m.usd_per_1k != null)
     .sort((a, b) => a.usd_per_1k - b.usd_per_1k).slice(0, 8).map(m => token(m, defaultVoice(m))),
   "Mes mieux notées": () => bestTokens(sessions),
-  "Tout décocher": () => [],
 };
 $("picks").innerHTML = Object.keys(PICKS).map(k => `<button class="b" data-pick="${k}">${k}</button>`).join("");
 $("picks").addEventListener("click", e => {
   const name = e.target.dataset.pick;
   if (!name) return;
   const tokens = PICKS[name]();
-  if (!tokens.length && name === "Mes mieux notées") {
-    e.target.textContent = "Aucune note de 4 ou 5";
-    say("Aucune voix notée 4 ou 5 pour l'instant.");
+  if (!tokens.length) {
+    e.target.textContent = name === "Mes mieux notées" ? "Aucune note de 4 ou 5" : name === "8 récents jamais testés" ? "Tous déjà testés" : "Aucun modèle affiché";
+    say(e.target.textContent);
     setTimeout(() => { e.target.textContent = name; }, 2000);
     return;
   }
   selected = new Set(tokens);
   selectionChanged();
 });
+$("clear").addEventListener("click", () => { selected = new Set(); selectionChanged(); });
 $("catalog").addEventListener("change", e => {
   const { model, voice } = e.target.dataset;
   if (model) {
@@ -265,12 +320,17 @@ $("generate").addEventListener("click", async () => {
   }
 });
 
+const sessionTitle = s => {
+  const when = new Date(s.date).toLocaleString("fr-FR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+  const rated = done(s).filter(c => s.ratings[c.id]).length;
+  return `${when}, ${done(s).length} voix${rated ? `, ${plural(rated, "notée")}` : ""}`;
+};
+function drawPrepare() { drawHistory(); if (catalog.models.length) { readPast(); drawCatalog(); } }
+$("which").addEventListener("change", () => { openSession(sessions.find(s => s.id === $("which").value)); drawListen(); });
 function drawHistory(all = false) {
   const list = all ? sessions : sessions.slice(0, 4);
   $("history").innerHTML = !sessions.length ? "" : `<h2 style="margin:14px 0 10px">Mes comparaisons</h2><div class="hist">${list.map(s => {
-    const when = new Date(s.date).toLocaleString("fr-FR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
-    const rated = done(s).filter(c => s.ratings[c.id]).length;
-    return `<button class="b" data-session="${esc(s.id)}">${when}, ${done(s).length} voix${rated ? `, ${plural(rated, "notée")}` : ""}<span class="soft">${esc(s.text)}</span></button>`;
+    return `<button class="b" data-session="${esc(s.id)}">${sessionTitle(s)}<span class="soft">${esc(s.text)}</span></button>`;
   }).join("")}${sessions.length > list.length ? `<button class="b" data-more>Voir les ${sessions.length} comparaisons</button>` : ""}</div>`;
 }
 $("history").addEventListener("click", e => {
@@ -377,7 +437,11 @@ const playPause = id => playing === id && !player.paused ? player.pause() : play
 function stop() { wanted++; player.pause(); playing = null; drawPlayState(); }
 player.addEventListener("play", drawPlayState);
 player.addEventListener("pause", drawPlayState);
-player.addEventListener("ended", () => { if (view === "ecouter" && options.chain) step(1, true); });
+// Chained listening waits for the rating: a late key must not rate the next voice.
+player.addEventListener("ended", () => {
+  if (view !== "ecouter" || !options.chain || playing !== shown) return;
+  if (current.ratings[shown]) step(1, true); else { $("position").textContent = "Extrait fini. Ta note lance la voix suivante."; say($("position").textContent); }
+});
 
 function drawPlayState() {
   const on = !player.paused;
@@ -388,6 +452,9 @@ function drawPlayState() {
     b.closest(".side2").classList.toggle("on", mine);
   });
 }
+/** The rating as five rising bars, like the logo. The figure always goes with it. */
+const level = n => `<span class="lvl" aria-hidden="true">${[1, 2, 3, 4, 5].map(i => `<i class="${i <= Math.round(n || 0) ? "on" : ""}"></i>`).join("")}</span>`;
+const mark = n => n ? `${n.toFixed(1).replace(".0", "").replace(".", ",")}/5` : "";
 const bars = heights => `<svg viewBox="0 0 ${heights.length * 4} 100" preserveAspectRatio="none" aria-hidden="true">${heights.map((h, i) =>
   `<rect x="${i * 4}" y="${50 - Math.max(h, 4) / 2}" width="2.6" height="${Math.max(h, 4)}"/>`).join("")}</svg>`;
 async function drawWave(el, id, label) {
@@ -417,7 +484,7 @@ async function drawWave(el, id, label) {
 /* ── Écouter ───────────────────────────────────────────────────────────── */
 
 let shown = null;                  // clip in the player
-let order = [];                    // clips as listed
+let order = [], sortedFor = "";    // clips as listed
 let blind = false, shuffled = [];
 
 function openSession(s) {
@@ -443,10 +510,18 @@ const title = c => blind ? `Voix ${shuffled.indexOf(c.id) + 1}` : c.name;
 const who = c => `${c.editor}, voix ${voiceName(c.label)}`;
 
 async function poll(id) {
+  let misses = 0;
   while (true) {
     await new Promise(r => setTimeout(r, 700));
     let fresh;
-    try { fresh = await api("sessions/" + id); } catch { continue; }
+    try { fresh = await api("sessions/" + id); misses = 0; } catch (e) {
+      if (/404/.test(e.message)) return;
+      if (++misses === 4 && current?.id === id && view === "ecouter") {
+        $("tally").textContent = "TTS Box ne répond plus. Relance l'application : les voix déjà prêtes sont gardées.";
+        say($("tally").textContent);
+      }
+      continue;
+    }
     const known = sessions.find(s => s.id === id);
     known.clips = fresh.clips;     // ratings stay local: they may be newer here
     const waiting = known.clips.some(c => c.status === "pending");
@@ -468,31 +543,41 @@ function drawListen() {
   $("listen").hidden = !current;
   if (!current) return;
   if (!shown || clipOf(shown)?.status !== "done") shown = (blind ? shuffled[0] : done()[0]?.id) ?? null;
+  $("again-all").hidden = $("again-best").hidden = !canRepeat();
+  $("which").innerHTML = sessions.map(s => `<option value="${esc(s.id)}">${esc(sessionTitle(s))}</option>`).join("");
+  $("which").value = current.id;
   drawClips();
   drawDeck();
 }
 function drawClips() {
   const r = id => current.ratings[id] || 0, sort = $("sort").value;
   let list = done();
+  // A rating must not move the voice being heard: sort again only if the list or the sort changed.
+  const key = [current.id, sort, blind, ...list.map(c => c.id)].join();
+  const frozen = key === sortedFor && order.map(clipOf);
+  sortedFor = key;
   if (blind) list.sort((a, b) => shuffled.indexOf(a.id) - shuffled.indexOf(b.id));
   if (sort === "rate") list.sort((a, b) => r(b.id) - r(a.id));
   if (sort === "todo") list.sort((a, b) => !!r(a.id) - !!r(b.id));
   if (!blind && sort === "price") list.sort((a, b) => (a.usd_per_1k ?? 1e9) - (b.usd_per_1k ?? 1e9));
   if (!blind && sort === "speed") list.sort((a, b) => (a.latency_ms ?? 1e9) - (b.latency_ms ?? 1e9));
+  if (frozen) list = frozen;
   order = list.map(c => c.id);
 
   const waiting = current.clips.filter(c => c.status === "pending"), failed = current.clips.filter(c => c.status === "error");
-  $("about").textContent = `« ${current.text.length > 160 ? current.text.slice(0, 160) + "…" : current.text} »`;
+  $("about").textContent = !current.text ? "Texte non enregistré" : `« ${current.text.length > 160 ? current.text.slice(0, 160) + "…" : current.text} »`;
   const rated = list.filter(c => r(c.id)).length;
+  $("to-duel").hidden = list.length < 2 || !!waiting.length;
+  $("to-duel").classList.toggle("hot", rated === list.length);
   $("tally").textContent = `${rated} notée${rated > 1 ? "s" : ""} sur ${list.length}` + (waiting.length ? `, ${waiting.length} en cours` : "");
-  render($("clips"), list.map(c => `<li><button class="li" data-k="${c.id}" data-clip="${c.id}" ${c.id === shown ? 'aria-current="true"' : ""}>
+  renderLive($("clips"), list.map(c => `<li><button class="li" data-k="${c.id}" data-clip="${c.id}" ${c.id === shown ? 'aria-current="true"' : ""}>
       <span><b>${esc(title(c))}</b><small>${blind ? "Identité cachée" : esc(who(c))}</small></span>
-      ${bars((soundOf(c)?.bars || Array(BARS).fill(12)).filter((_, i) => i % 3 === 0))}
-      <span class="g">${r(c.id) ? `${r(c.id)}/5` : '<span class="sr">pas encore notée</span>'}</span></button></li>`).join("")
+      <span class="num">${blind ? "" : usd(perHour(c))}${!blind && perHour(c) ? " <small>/ h</small>" : ""}</span>
+      ${level(r(c.id))}<span class="g">${mark(r(c.id)) || '<span class="sr">pas encore notée</span>'}</span></button></li>`).join("")
     + waiting.map(c => `<li class="li wait" style="cursor:default"><span><b>${blind ? "Voix en préparation" : esc(c.name)}</b><small>Génération en cours</small></span></li>`).join(""));
-  render($("failed"), failed.length ? `<h2>${plural(failed.length, "voix en échec", "voix en échec")}</h2><ul class="list">${failed.map(c => `<li><b>${esc(c.name)}</b> <span class="soft">${esc(who(c))}</span><br>${explain(c.error)}
+  renderLive($("failed"), failed.length ? `<h2>${plural(failed.length, "voix en échec", "voix en échec")}</h2><ul class="list">${failed.map(c => `<li><b>${esc(c.name)}</b> <span class="soft">${esc(who(c))}</span><br>${explain(c.error)}
       ${c.error && c.error !== "interrupted" ? `<details data-k="d${c.id}"><summary>Message d'origine</summary>${esc(c.error)}</details>` : ""}
-      <div class="row"><button class="b" data-k="r${c.id}" data-retry="${c.id}">Réessayer</button></div></li>`).join("")}</ul>` : "");
+      <div class="row"><button class="b" data-k="r${c.id}" data-retry="${c.id}" aria-label="Réessayer ${esc(c.name)}">Réessayer</button></div></li>`).join("")}</ul>` : "");
 }
 const NOTES = ["Mauvaise", "Faible", "Correcte", "Bonne", "Parfaite"];
 function drawDeck() {
@@ -516,7 +601,7 @@ function drawDeck() {
   $("download").href = `/audio/${current.id}/${c.id}`;
   $("download").download = c.file || "";
   if ($("wave").dataset.clip !== c.id || !$("wave").children.length) drawWave($("wave"), c.id, title(c));
-  render($("rate"), NOTES.map((t, i) => `<button class="b" data-k="n${i + 1}" data-rate="${i + 1}" aria-pressed="${current.ratings[c.id] === i + 1}">${i + 1}<small>${t}</small></button>`).join(""));
+  renderLive($("rate"), NOTES.map((t, i) => `<button class="b" data-k="n${i + 1}" data-rate="${i + 1}" aria-pressed="${current.ratings[c.id] === i + 1}">${i + 1}<small>${t}</small></button>`).join(""));
   drawPlayState();
 }
 function pick(id, start) {
@@ -546,9 +631,16 @@ function rate(n) {
   if (same) delete current.ratings[shown]; else current.ratings[shown] = n;
   saveOpinion();
   say(same ? "Note retirée" : `${title(clipOf(shown))} : ${n} sur 5`);
+  const advance = !same && options.chain && player.ended && playing === shown;
   drawClips();
   drawDeck();
+  if (advance) step(1, true);
 }
+// After a mouse click in the player, Space plays: it must not press the clicked rating again.
+// e.detail is 0 for a keyboard "click", so Tab users keep their place.
+document.querySelector(".deck").addEventListener("click", e => {
+  if (e.detail && e.target.closest("button, .wave")) $("play").focus({ preventScroll: true });
+});
 
 function toggle(button) {
   const on = button.getAttribute("aria-pressed") !== "true";
@@ -573,15 +665,21 @@ $("failed").addEventListener("click", async e => {
   try {
     const wasPolling = s.clips.some(c => c.status === "pending");
     s.clips = (await api(`sessions/${s.id}/retry/${id}`, "POST")).clips;
-    if (current === s) drawListen();
+    if (current === s) { drawListen(); say("Nouvel essai en cours."); (document.querySelector("[data-retry]") ?? $("play")).focus({ preventScroll: true }); }
     if (!wasPolling) poll(s.id);
-  } catch {
-    e.target.textContent = "Impossible : ce fournisseur n'a pas de clé";
+  } catch (error) {
+    e.target.disabled = false;
+    e.target.textContent = /409/.test(error.message) ? "Impossible : ce fournisseur n'a pas de clé" : "L'application n'a pas répondu. Réessayer";
+    say(e.target.textContent);
   }
 });
-function again(tokens) {
+async function again(tokens, s = current) {
+  if (s.language && s.language !== $("lang").value) { $("lang").value = s.language; store.set("language", s.language); await loadCatalog(); }
+  if (s.text) $("text").value = s.text;
   selected = new Set(tokens);
   selectionChanged();
+  const gone = tokens.length - activeTokens().length;
+  if (gone > 0) $("cost").textContent += `. ${plural(gone, "voix n'est plus au catalogue", "voix ne sont plus au catalogue")}`;
   location.hash = "preparer";
 }
 $("again-best").addEventListener("click", () => {
@@ -590,6 +688,7 @@ $("again-best").addEventListener("click", () => {
   $("again-best").textContent = "Note d'abord des voix 4 ou 5";
   setTimeout(() => { $("again-best").textContent = "Nouvel essai avec les mieux notées"; }, 2000);
 });
+const canRepeat = () => current.clips.some(c => c.voice != null);
 $("again-all").addEventListener("click", () => again(current.clips.filter(c => c.voice != null).map(clipToken)));
 
 /* ── Départager ────────────────────────────────────────────────────────── */
@@ -633,14 +732,19 @@ function drawDuel() {
   }
   const next = nextPair();
   pair = next.pair;
-  $("duel-info").textContent = pair ? `${next.pool.length} voix en lice${next.onlyGood ? ", celles que tu as notées 4 ou 5" : ""}. Les noms apparaissent après ton choix.`
+  // Three meetings per voice are enough to read a ranking; all pairs would be far longer.
+  const n = next.pool.length, fought = current.duels.filter(d => next.pool.includes(d[0]) && next.pool.includes(d[1])).length;
+  const goal = Math.min(Math.ceil(n * 1.5), n * (n - 1) / 2);
+  $("to-report").hidden = !current.duels.length || !pair;
+  $("to-report").classList.toggle("hot", fought >= goal);
+  $("duel-info").textContent = pair ? (fought >= goal ? `${fought} duels faits : tu peux lire le bilan, ou continuer` : `Duel ${fought + 1} sur ${goal} conseillés`) + `. ${n} voix en lice${next.onlyGood ? ", celles que tu as notées 4 ou 5" : ""}. Les noms apparaissent après ton choix.`
     : "Toutes les voix en lice se sont affrontées.";
   if (!pair) { $("duel").innerHTML = '<a class="b hot" href="#bilan">Voir le bilan</a>'; return; }
   $("tie").disabled = false;
   render($("duel"), pair.map((id, i) => {
     const l = "AB"[i];
     return `<div class="side2"><div class="L" aria-hidden="true">${l}</div><div class="wave"></div>
-      <button class="b lst" data-k="l${l}" data-duel="${id}" data-letter="${l}">Écouter ${l}</button><button class="b hot" data-k="w${l}" data-win="${i}">Je préfère ${l}</button></div>`;
+      <button class="b lst" data-k="l${l}" data-duel="${id}" data-letter="${l}">Écouter ${l}</button><button class="b win" data-k="w${l}" data-win="${i}">Je préfère ${l}</button></div>`;
   }).join(""));
   document.querySelectorAll("#duel .wave").forEach((w, i) => drawWave(w, pair[i], `la voix ${"AB"[i]}`));
 }
@@ -665,6 +769,7 @@ $("undo").addEventListener("click", () => {
   saveOpinion();
   $("duel-last").textContent = "Dernier choix annulé.";
   drawDuel();
+  if ($("undo").disabled) document.querySelector("#duel button")?.focus();
 });
 
 /* ── Bilan ─────────────────────────────────────────────────────────────── */
@@ -684,76 +789,115 @@ function gather() {
   const ratings = Object.fromEntries(Object.entries(notes).map(([id, n]) => [id, n.reduce((a, b) => a + b) / n.length]));
   const dueled = new Set(duels.flatMap(d => [d[0], d[1]]));
   const judged = Object.keys(clips).filter(id => ratings[id] || dueled.has(id));
-  return { clips, ratings, judged, s: scores(judged, ratings, duels) };
+  const met = {}, won = {};
+  for (const [a, b, result] of duels) {
+    met[a] = (met[a] || 0) + 1; met[b] = (met[b] || 0) + 1;
+    won[a] = (won[a] || 0) + (result === 1); won[b] = (won[b] || 0) + (result === 0);
+  }
+  return { clips, ratings, judged, met, won, s: scores(judged, ratings, duels) };
 }
 function drawReport() {
   document.querySelectorAll("[data-scope]").forEach(b => b.setAttribute("aria-pressed", b.dataset.scope === scope));
   resize.disconnect();
-  const { clips, ratings, judged, s } = gather();
+  const { clips, ratings, judged, met, won, s } = gather();
   if (judged.length < 3) {
     $("report").innerHTML = `<h1>Le bilan se remplit quand tu notes</h1><p style="margin:14px 0 20px">Note au moins trois voix pour voir ta préférée, la meilleure pour son prix et le classement complet.</p><p class="row"><a class="b hot" href="#ecouter">Noter des voix</a></p>`;
     return;
   }
-  const rank = judged.sort((a, b) => s[b] - s[a]), top = s[rank[0]], low = s[rank.at(-1)];
+  const rank = judged.sort((a, b) => s[b] - s[a]), top = s[rank[0]];
   const priced = rank.filter(id => clips[id].usd_per_1k != null);
   const byPrice = (a, b) => clips[a].usd_per_1k - clips[b].usd_per_1k;
   const ties = rank.filter(id => Math.abs(s[id] - top) < 1).length;
-  const value = priced.filter(id => s[id] >= top - 90).sort(byPrice)[0] ?? rank[0];
+  const value = priced.filter(id => s[id] >= top - 60).sort(byPrice)[0] ?? rank[0];
   const cheapest = [...priced].sort(byPrice)[0] ?? rank[0];
-  const card = (label, id) => `<div><span>${label}</span><strong>${esc(clips[id].name)}</strong><span>${esc(who(clips[id]))}</span><span>${hourText(clips[id])}</span></div>`;
+  // One card per voice: a voice that holds several titles gets one card and one sentence.
+  const first = ties > 1 ? "En tête, à égalité" : "Ta préférée", best = rank[0];
+  const cards = new Map([[best, best === cheapest ? `${first}, et la moins chère que tu as jugée`
+    : best === value ? `${first}, sans équivalent moins cher` : first]]);
+  if (!cards.has(value)) cards.set(value, value === cheapest ? "Presque aussi bien, et la moins chère" : "Presque aussi bien, au meilleur prix");
+  if (!cards.has(cheapest)) cards.set(cheapest, "La moins chère que tu as jugée");
+  const card = ([id, label]) => `<div><span class="tag">${label}</span><strong>${esc(clips[id].name)}</strong><span>${esc(who(clips[id]))}</span>
+    <span class="facts">${ratings[id] ? `${level(ratings[id])}<b>${mark(ratings[id])}</b>` : ""}<b>${usd(perHour(clips[id]))}</b>${perHour(clips[id]) ? "par heure d'audio" : ""}</span></div>`;
+  const wins = id => met[id] ? `${won[id]} sur ${met[id]}` : "";
   $("report").innerHTML = `<h1>${ties > 1 ? `${ties} voix à égalité en tête` : `${esc(clips[rank[0]].name)} arrive en tête`}</h1>
     ${ties > 1 ? '<p style="margin-top:10px"><a class="lk" href="#departager">Départage-les en duel</a> pour obtenir une gagnante.</p>' : ""}
-    <div class="pod">${card(ties > 1 ? "En tête, à égalité" : "Ta préférée", rank[0])}${card("Presque aussi bien, au meilleur prix", value)}${card("La moins chère que tu as jugée", cheapest)}</div>
-    ${priced.length > 1 ? `<h2>Ce que tu paies pour ce que tu aimes</h2><p class="soft">En haut à gauche : tu aimes et c'est bon marché.</p>
-    <svg id="plot" role="img" aria-label="Préférence selon le prix par heure d'audio. Le classement chiffré suit."></svg>` : ""}
-    <h2 style="margin-top:26px">Classement</h2>${rank.map((id, i) => `<div class="rank"><b>${i + 1}</b><span><b>${esc(clips[id].name)}</b> <span class="soft">${esc(who(clips[id]))}</span></span>
-      <span class="num">${ratings[id] ? `${ratings[id].toFixed(1).replace(".0", "").replace(".", ",")}/5, ` : ""}${usd(perHour(clips[id]))}</span><i style="--v:${top === low ? 100 : 6 + 94 * (s[id] - low) / (top - low)}%"></i></div>`).join("")}`;
+    <div class="pod">${[...cards].map(card).join("")}</div>
+    <div class="cols"><div><h2>Classement</h2><table class="rank"><thead><tr><th><span class="sr">Rang</span></th><th>Voix</th><th>Note</th><th>Duels gagnés</th><th>Prix par heure</th><th><span class="sr">Réécouter</span></th></tr></thead><tbody>${rank.map((id, i) => `<tr><td>${i + 1}</td>
+      <th scope="row">${esc(clips[id].name)}<small>${esc(who(clips[id]))}</small></th><td>${ratings[id] ? `<span class="n">${level(ratings[id])}<span>${mark(ratings[id])}</span></span>` : ""}</td><td>${wins(id)}</td><td>${usd(perHour(clips[id]))}</td><td><button class="b" data-hear="${id}" aria-label="Réécouter ${esc(clips[id].name)}, ${esc(who(clips[id]))}">Réécouter</button></td></tr>`).join("")}</tbody></table></div>
+    ${priced.length > 1 ? `<div class="chart"><h2>Ce que tu paies pour ce que tu aimes</h2><p class="soft">En haut à gauche : tu aimes et c'est bon marché.</p>
+    <svg id="plot" role="img" aria-label="Préférence selon le prix par heure d'audio. Le tableau du classement donne les mêmes chiffres."></svg>${rank.length > priced.length ? `<p class="soft">Hors graphique, prix inconnu : ${rank.filter(id => !priced.includes(id)).map(id => esc(clips[id].name)).join(", ")}.</p>` : ""}</div>` : ""}</div>`;
   chart = { clips, s, ids: priced, marked: [rank[0], value, cheapest] };
   if ($("plot")) resize.observe($("plot"));
 }
+$("report").addEventListener("click", e => {
+  const id = e.target.dataset.hear;
+  if (!id) return;
+  const has = s => done(s).some(c => c.id === id);
+  if (scope === "all" || !has(current)) openSession(sessions.find(s => has(s) && s.ratings[id]) ?? sessions.find(has));
+  shown = id;
+  play(id);
+  location.hash = "ecouter";
+});
 const resize = new ResizeObserver(drawPlot);
 function drawPlot() {
   const svg = $("plot");
   if (!svg) return;
-  const { clips, s, ids, marked } = chart, W = svg.clientWidth, H = 420;
+  const { clips, s, ids, marked } = chart, W = svg.clientWidth, H = svg.clientHeight;
+  const em = parseFloat(getComputedStyle(svg).fontSize), base = H - em * 2.4;      // labels follow A− / A+
   const price = id => perHour(clips[id]), maxPrice = Math.max(0.01, ...ids.map(price)) * 1.08;
-  const lo = Math.min(...ids.map(i => s[i])) - 25, hi = Math.max(...ids.map(i => s[i])) + 35;
-  const x = p => 16 + p / maxPrice * (W - 40), y = v => H - 44 - (v - lo) / (hi - lo) * (H - 70);
-  const step = [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 25].find(t => maxPrice / t <= 5) ?? 50;
+  const lo = Math.min(...ids.map(i => s[i])), hi = Math.max(...ids.map(i => s[i]));
+  const x = p => 12 + p / maxPrice * (W - 36), y = v => base - em * 1.5 - (hi === lo ? 0.5 : (v - lo) / (hi - lo)) * (base - em * 4.5);
+  const step = [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 25].find(t => maxPrice / t <= 4.5) ?? 50;
   const ticks = [];
   for (let t = 0; t <= maxPrice; t += step) ticks.push(t);
-  const used = [];
-  svg.innerHTML = ticks.map((t, i) => `<line x1="${x(t)}" x2="${x(t)}" y1="10" y2="${H - 38}"/><text class="ax" x="${x(t)}" y="${H - 16}" text-anchor="${i ? "middle" : "start"}">${String(+t.toFixed(2)).replace(".", ",")} $${i === 1 ? " / h" : ""}</text>`).join("")
-    + [...ids].sort((a, b) => marked.includes(b) - marked.includes(a)).map(id => {
-      const a = x(price(id)), b = y(s[id]), big = marked.includes(id), w = clips[id].name.length * 7.8;
-      const left = Math.min(Math.max(a - w / 2, 2), Math.max(2, W - w - 2)), top = b - 14;
-      const free = !used.some(u => Math.abs(u[2] - top) < 18 && left < u[1] + 6 && left + w > u[0] - 6);
-      if (free) used.push([left, left + w, top]);
-      return `<circle cx="${a}" cy="${b}" r="${big ? 9 : 6}" fill="var(${big ? "--hot" : "--key"})"/>${free ? `<text x="${left + w / 2}" y="${top}" text-anchor="middle" ${big ? 'font-weight="800"' : ""}>${esc(clips[id].name)}</text>` : ""}`;
-    }).join("");
+  const points = ids.map(id => ({ id, a: x(price(id)), b: y(s[id]), big: marked.includes(id) }));
+  // Boxes already taken: every dot first, then each label that finds room above, below, right or left.
+  const used = points.map(p => [p.a - 9, p.b - 9, p.a + 9, p.b + 9]);
+  const free = r => r[0] >= 0 && r[2] <= W && r[1] >= em * 1.4 && r[3] <= base && !used.some(u => r[0] < u[2] && r[2] > u[0] && r[1] < u[3] && r[3] > u[1]);
+  const labels = [...points].sort((p, q) => q.big - p.big).map(({ id, a, b, big }) => {
+    const w = clips[id].name.length * em * (big ? 0.6 : 0.55), h = em * 1.25, clampX = Math.min(Math.max(a - w / 2, 0), W - w);
+    const spot = [[clampX, b - 11 - h], [clampX, b + 11], [a + 13, b - h / 2], [a - 13 - w, b - h / 2]].find(([l, t]) => free([l, t, l + w, t + h]));
+    if (!spot) return "";
+    used.push([spot[0], spot[1], spot[0] + w, spot[1] + h]);
+    return `<text x="${spot[0] + w / 2}" y="${spot[1] + em}" text-anchor="middle" ${big ? 'font-weight="800"' : ""}>${esc(clips[id].name)}</text>`;
+  });
+  svg.innerHTML = `<text class="ax" x="12" y="${em}">↑ Tu aimes plus</text>`
+    + ticks.map((t, i) => `<line x1="${x(t)}" x2="${x(t)}" y1="${em * 1.5}" y2="${base}"/><text class="ax" x="${x(t)}" y="${H - em * 0.7}" text-anchor="${i ? "middle" : "start"}">${usd(t || null).replace("prix inconnu", "0 $").replace(",00", "")}${i === ticks.length - 1 ? " / h" : ""}</text>`).join("")
+    + points.map(p => `<circle class="${p.big ? "big" : ""}" cx="${p.a}" cy="${p.b}" r="${p.big ? 9 : 7}"><title>${esc(clips[p.id].name)}, ${hourText(clips[p.id])}</title></circle>`).join("") + labels.join("");
 }
 document.querySelectorAll("[data-scope]").forEach(b => b.addEventListener("click", () => { scope = b.dataset.scope; drawReport(); }));
 
 /* ── Shell: navigation, keyboard, theme, text size ─────────────────────── */
 
-const DRAW = { preparer: drawHistory, ecouter: drawListen, departager: drawDuel, bilan: drawReport };
+const DRAW = { preparer: drawPrepare, ecouter: drawListen, departager: drawDuel, bilan: drawReport };
 function show() {
   const next = location.hash.slice(1) in DRAW ? location.hash.slice(1) : "preparer";
-  if (next !== view) { stop(); scrollTo(0, 0); }
+  const moved = next !== view;
+  if (moved) { if (!(view === "bilan" && next === "ecouter" && shown)) stop(); scrollTo(0, 0); }
   view = next;
   document.querySelectorAll("main > section").forEach(s => { s.hidden = s.id !== view; });
   document.querySelectorAll("nav a").forEach(a => a.hash === "#" + view ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
   $("go").hidden = view !== "preparer";
   DRAW[view]();
+  document.title = { preparer: "Préparer", ecouter: "Écouter", departager: "Départager", bilan: "Bilan" }[view] + " · TTS Box";
+  if (moved) {
+    const h = [...document.querySelectorAll(`#${view} h1`)].find(x => x.offsetParent);
+    if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
+  }
 }
 addEventListener("hashchange", show);
 
 addEventListener("keydown", e => {
-  if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
-  const k = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && view === "preparer") { e.preventDefault(); $("generate").click(); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.matches("textarea, select, input:not([type=range])")) return;
+  // Digits by position: on a French keyboard the top row types & é " ' ( without Shift.
+  const digit = /^(?:Digit|Numpad)([0-9])$/.exec(e.code)?.[1];
+  const k = digit ?? e.key.toLowerCase();
+  if (e.repeat && !k.startsWith("arrow")) { if (k === " ") e.preventDefault(); return; }
   if (view === "ecouter" && current) {
-    if (k === " " && shown && !(e.target.closest("button, a, summary") && !e.target.closest(".li"))) { e.preventDefault(); playPause(shown); }
-    else if (k === "arrowdown" || k === "arrowup") { e.preventDefault(); step(k === "arrowdown" ? 1 : -1, true); }
+    if (k === " " && shown && !(e.target.closest("button, a, summary") && !e.target.closest(".li"))) { e.preventDefault(); const row = e.target.closest(".li")?.dataset.clip; row && row !== shown ? pick(row, true) : playPause(shown); }
+    else if (k === "arrowdown" || k === "arrowup") { e.preventDefault(); step(k === "arrowdown" ? 1 : -1, true); if (e.target.closest(".li")) document.querySelector('.li[aria-current]')?.focus({ preventScroll: true }); }
     else if (k >= "1" && k <= "5") rate(+k);
   } else if (view === "departager" && pair) {
     if (k === "a" || k === "b") playPause(pair[k === "a" ? 0 : 1]);
@@ -781,14 +925,28 @@ function resizeText(delta) {
   size = Math.min(160, Math.max(90, size + delta));
   document.documentElement.style.fontSize = size + "%";
   store.set("size", size);
+  say(`Texte à ${size} %`);
+  drawPlot();
 }
 $("smaller").addEventListener("click", () => resizeText(-10));
 $("larger").addEventListener("click", () => resizeText(10));
 
+// The player and the filters stick under the header, whose height follows A− / A+. When the
+// window is short for the text size, the filters scroll away instead of hiding the list.
+function measure() {
+  const root = document.documentElement;
+  root.style.setProperty("--head", document.querySelector("header").offsetHeight + "px");
+  root.classList.toggle("tight", innerHeight < 42 * parseFloat(getComputedStyle(root).fontSize));
+}
+new ResizeObserver(measure).observe(document.querySelector("header"));
+addEventListener("resize", measure);
 drawTheme();
+const emptyListen = $("no-session").innerHTML;
+$("no-session").innerHTML = "<h1>Lecture de tes comparaisons…</h1>";
 show();
-await loadCatalog();
+loadCatalog();
 try { sessions = await api("sessions"); } catch { /* the catalogue message already says it */ }
+$("no-session").innerHTML = emptyListen;
 if (sessions.length && !current) {
   openSession(sessions.find(s => s.id === store.get("session", null)) ?? sessions[0]);
 }

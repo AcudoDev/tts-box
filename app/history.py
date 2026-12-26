@@ -160,6 +160,12 @@ def load(folder: Path, known: dict[str, dict], is_running: Callable[[str, str], 
     }
 
 
+def has_legacy() -> bool:
+    """Whether some folder can only be named with the providers' catalogue."""
+    return OUTPUTS.exists() and any(
+        p.is_dir() and not (p / "session.json").exists() for p in OUTPUTS.iterdir())
+
+
 def load_all(known: dict[str, dict], is_running: Callable[[str, str], bool]) -> list[dict]:
     """Every comparison, newest first; empty ones are left out."""
     if not OUTPUTS.exists():

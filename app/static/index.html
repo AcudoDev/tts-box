@@ -27,12 +27,10 @@ try {
 
 <main>
 <section id="preparer"><div class="w">
-  <h1>Que veux-tu faire dire, et par qui ?</h1>
+  <div class="head"><h1>Que veux-tu faire dire, et par qui ?</h1><button class="b quiet" id="refresh">Actualiser la liste des voix</button></div>
   <div class="prep">
     <div class="stack">
-      <h2><label for="lang">Langue</label></h2>
-      <select id="lang"></select>
-      <h2><label for="text">Texte</label></h2>
+      <div class="head"><h2><label for="text">Texte</label></h2><label class="sr" for="lang">Langue</label><select id="lang"></select></div>
       <div class="row" id="samples"></div>
       <textarea id="text"></textarea>
       <p class="soft" id="chars"></p>
@@ -40,8 +38,7 @@ try {
       <div id="history"></div>
     </div>
     <div class="stack">
-      <h2>Voix</h2>
-      <div class="row" id="picks"></div>
+      <div class="head"><h2>Voix</h2><div class="row" id="picks"></div></div>
       <div class="tools">
         <div><label class="sr" for="search">Chercher un modèle, un éditeur ou une voix</label><input type="search" id="search" placeholder="Modèle, éditeur ou voix" autocomplete="off"></div>
         <div class="row">
@@ -50,7 +47,6 @@ try {
           <label class="sr" for="order">Trier les modèles</label>
           <select id="order"><option value="date">Plus récents d'abord</option><option value="editor">Par éditeur</option><option value="price">Du moins cher au plus cher</option></select>
           <button class="b" id="only" aria-pressed="false">Choisies seulement</button>
-          <button class="b" id="refresh">Actualiser la liste</button>
         </div>
       </div>
       <ul class="cat" id="catalog"></ul>
@@ -63,10 +59,10 @@ try {
   <div class="w" id="no-session" hidden><h1>Rien à écouter pour l'instant</h1><p class="row" style="margin-top:18px"><a class="b hot" href="#preparer">Choisir des voix</a></p></div>
   <div class="lis" id="listen">
     <div class="deck" role="region" aria-label="Lecteur">
-      <p class="soft" id="position"></p>
+      <div class="head"><p class="soft" id="position"></p><a class="b quiet" id="download">Télécharger</a></div>
       <div><h1 id="name"></h1><p class="soft" id="meta"></p></div>
       <div class="wave" id="wave"></div>
-      <div class="row"><button class="b" id="prev" aria-label="Voix précédente">←</button><button class="b hot play" id="play">Écouter</button><button class="b" id="next" aria-label="Voix suivante">→</button><a class="b" id="download">Télécharger</a></div>
+      <div class="row trans"><button class="b" id="prev" aria-label="Voix précédente">←</button><button class="b hot play" id="play">Écouter</button><button class="b" id="next" aria-label="Voix suivante">→</button></div>
       <div class="rate" id="rate" role="group" aria-label="Note de cette voix"></div>
       <div class="row opt">
         <button class="b" id="blind" aria-pressed="false" title="Cache les noms et mélange l'ordre">À l'aveugle</button>
@@ -77,10 +73,12 @@ try {
       <p class="soft opt"><kbd>Espace</kbd> écouter <kbd>1</kbd> à <kbd>5</kbd> noter <kbd>↑</kbd> <kbd>↓</kbd> changer de voix</p>
     </div>
     <div class="side">
+      <label class="which"><span>Comparaison</span><select id="which"></select></label>
       <p class="soft" id="about"></p>
-      <div class="row" style="justify-content:space-between;margin-top:10px"><h2 id="tally" aria-live="polite"></h2>
+      <div class="row" style="justify-content:space-between;margin-top:10px"><h2 id="tally"></h2>
         <div><label class="sr" for="sort">Trier les voix</label><select id="sort"><option value="">Ordre de départ</option><option value="rate">Mieux notées d'abord</option><option value="todo">Pas encore notées d'abord</option><option value="price">Moins chères d'abord</option><option value="speed">Plus rapides d'abord</option></select></div></div>
       <ul class="list" id="clips"></ul>
+      <p style="margin-top:18px"><a class="b" id="to-duel" href="#departager">Départager les meilleures</a></p>
       <div class="fail" id="failed"></div>
       <div class="row" style="margin-top:24px"><button class="b" id="again-best">Nouvel essai avec les mieux notées</button><button class="b" id="again-all">Reprendre toutes ces voix</button></div>
     </div>
@@ -91,7 +89,7 @@ try {
   <h1>Laquelle préfères-tu ?</h1>
   <p class="soft" id="duel-info"></p>
   <div class="duel" id="duel"></div>
-  <div class="row"><button class="b" id="tie">Aussi bonnes l'une que l'autre</button><button class="b" id="undo">Annuler le dernier choix</button></div>
+  <div class="row"><button class="b" id="tie">Aussi bonnes l'une que l'autre</button><button class="b" id="undo">Annuler le dernier choix</button><a class="b" id="to-report" href="#bilan" hidden>Voir le bilan</a></div>
   <p class="soft" style="margin-top:14px"><kbd>A</kbd> <kbd>B</kbd> écouter <kbd>1</kbd> préférer A <kbd>2</kbd> préférer B <kbd>0</kbd> égalité</p>
   <p id="duel-last" style="margin-top:14px" aria-live="polite"></p>
 </div></section>
@@ -102,7 +100,7 @@ try {
 </div></section>
 </main>
 
-<div class="go" id="go"><div class="w"><div><strong id="chosen"></strong><br><span id="cost" aria-live="polite"></span></div><button class="b hot" id="generate"></button></div></div>
+<div class="go" id="go"><div class="w"><div><strong id="chosen">Chargement</strong> <span id="cost"></span></div><button class="b" id="clear" hidden>Tout décocher</button><span class="hint"><kbd>Ctrl</kbd> <kbd>Entrée</kbd></span><button class="b hot" id="generate" disabled>Générer</button></div></div>
 <p class="sr" id="say" aria-live="polite"></p>
 <script type="module" src="/static/app.js?v=__V__"></script>
 </body>
