@@ -92,8 +92,7 @@ def _without_duplicates(
 ) -> dict[str, dict[str, list[Voice]]]:
     """Drop OpenRouter models whose vendor is already served by its direct integration.
 
-    The direct one exposes the account's own voices, so it wins. If it has no key or is
-    failing, OpenRouter's copy stays: "elevenlabs/eleven-v4" remains testable.
+    If the direct one has no key or is failing, OpenRouter's copy stays testable.
     """
     if "openrouter" in fetched:
         fetched["openrouter"] = {

@@ -36,7 +36,7 @@ EXT_TO_MIME = {"mp3": "audio/mpeg", "wav": "audio/wav", "ogg": "audio/ogg"}
 
 
 def download_name(label: str, suffix: str, ext: str) -> str:
-    """Readable, cross-OS-safe file name, e.g. 'Rachel-elevenlabs.mp3'.
+    """Readable, cross-OS-safe file name, e.g. 'Tara-openrouter.mp3'.
 
     Strips characters that are illegal on Windows/macOS (slashes, colons, commas,
     parentheses…) while keeping Unicode letters (accents, CJK).

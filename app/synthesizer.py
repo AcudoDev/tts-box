@@ -18,7 +18,7 @@ def format_error(e: Exception) -> str:
     """Produce a human-readable one-line error message.
 
     For HTTP errors, try to extract a meaningful field from the JSON body
-    (ElevenLabs uses detail.message, OpenAI/Mistral use error.message, etc.).
+    (some vendors use detail.message, OpenAI/Mistral use error.message, etc.).
     """
     if isinstance(e, httpx.HTTPStatusError):
         code = e.response.status_code

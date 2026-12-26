@@ -15,13 +15,13 @@ Pick a language, tick voices from any provider, listen to them read the same tex
   <img src="docs/screenshot-dark.png" alt="TTS Box — dark theme" width="49%" />
 </p>
 
-**Providers:** ElevenLabs · OpenAI · Azure Speech · Cartesia · Murf · OpenRouter (Gemini, MAI-Voice, Grok, MiniMax, Deepgram, Qwen, Seed, Fish Audio, Inworld, Chatterbox, Voxtral, Kokoro, HeyGen, Speechify, AssemblyAI, StepFun, and whatever OpenRouter adds next) — hundreds of voices in one place.
+**Providers:** OpenAI · Azure Speech · Cartesia · Murf · OpenRouter (ElevenLabs, Gemini, MAI-Voice, Grok, MiniMax, Deepgram, Qwen, Seed, Fish Audio, Inworld, Chatterbox, Voxtral, Kokoro, HeyGen, Speechify, AssemblyAI, StepFun, and whatever OpenRouter adds next) — hundreds of voices in one place.
 
 ---
 
 ## ✨ Features
 
-- 🔍 **Live model & voice discovery** — OpenRouter and ElevenLabs models (with their prices) and every voice are fetched from the providers' APIs at runtime (cached 1 h), never hard-coded. A new model or voice just appears. Hit **Actualiser la liste** to re-fetch.
+- 🔍 **Live model & voice discovery** — OpenRouter models (with their prices) and voices are fetched from its API at runtime (cached 1 h), never hard-coded. A new model or voice just appears. Hit **Actualiser la liste** to re-fetch.
 - 🌍 **Language-aware** — choose a target language and the catalog narrows to it: native voices are picked first, while multilingual generalists (OpenAI, Gemini…) stay available for any language.
 - 🆕 **Newest first** — models are sorted by date by default. Each row says which date it is: the vendor's release date, or the day the model joined OpenRouter. No published date, no guess.
 - 🧪 **Never tested yet** — each model says whether you have tried it and how you rated it; one click picks the 8 newest you have never heard.
@@ -57,7 +57,6 @@ Put the keys for the providers you want in `.env` (copy from `.env.example`):
 
 | Provider | Env var(s) | Get a key |
 |----------|-----------|-----------|
-| ElevenLabs | `ELEVENLABS_API_KEY` | <https://elevenlabs.io> |
 | OpenAI (until 2027-01-06¹) | `OPENAI_API_KEY` | <https://platform.openai.com> |
 | Azure Speech | `AZURE_SPEECH_KEY` + `AZURE_SPEECH_REGION` | <https://portal.azure.com> |
 | Cartesia | `CARTESIA_API_KEY` | <https://cartesia.ai> |
@@ -77,7 +76,7 @@ Put the keys for the providers you want in `.env` (copy from `.env.example`):
 
 ## 🧩 Add a provider
 
-1. Create `app/providers/<name>.py` with a class extending `TTSProvider` (use `app/providers/elevenlabs.py` as a template). Implement `list_models` (async), `list_voices`, and `synthesize`. Give each voice a `language` (ISO 639-1) when it's tied to one, or leave it `None` for a language-agnostic voice.
+1. Create `app/providers/<name>.py` with a class extending `TTSProvider` (use `app/providers/cartesia.py` as a template). Implement `list_models` (async), `list_voices`, and `synthesize`. Give each voice a `language` (ISO 639-1) when it's tied to one, or leave it `None` for a language-agnostic voice.
 2. Add the class to `PROVIDER_CLASSES` in `app/registry.py`.
 3. Add its API-key env var to `.env.example`, then restart the server.
 
@@ -92,10 +91,10 @@ CI runs both on every push and pull request (`.github/workflows/ci.yml`).
 
 ## 🛠️ How it works
 
-- **Pull, not push.** A small catalog layer (`app/voice_catalog.py`) calls each provider's `list_models()` and `list_voices()` in parallel, caches the result (1 h TTL), and filters it by the selected language. OpenRouter's model list, voices and prices come from `GET /api/v1/models?output_modalities=speech`; ElevenLabs' models and credit multipliers from `GET /v1/models`. Only the small fixed lists of OpenAI, Azure, Cartesia and Murf are kept in code.
+- **Pull, not push.** A small catalog layer (`app/voice_catalog.py`) calls each provider's `list_models()` and `list_voices()` in parallel, caches the result (1 h TTL), and filters it by the selected language. OpenRouter's model list, voices and prices come from `GET /api/v1/models?output_modalities=speech`. Only the small fixed lists of OpenAI, Azure, Cartesia and Murf are kept in code.
 - **One rule for language.** A voice with a declared language appears only under that language; a voice with no language is a generalist shown under every language.
 - **A JSON API and one page.** `app/main.py` exposes `/api/catalog` and `/api/sessions`; `app/static/` holds the page (one HTML, one CSS, one JS file, no build). The disk is the only store (`app/history.py`): no database, nothing lost on restart.
-- **No duplicates.** OpenRouter models from vendors that have a direct integration here (e.g. ElevenLabs) are hidden while that integration works, because it exposes your account's own voices. Without a working ElevenLabs key, its models stay available through OpenRouter. Everything else OpenRouter offers (Gemini, Voxtral, MAI-Voice…) goes through OpenRouter; models past their `expiration_date` are hidden.
+- **No duplicates.** OpenRouter models from vendors that have a direct integration here are hidden while that integration works. Everything else OpenRouter offers (ElevenLabs, Gemini, Voxtral, MAI-Voice…) goes through OpenRouter; models past their `expiration_date` are hidden.
 
 ## 📦 Tech stack
 

@@ -5,13 +5,11 @@ import os
 from app.providers.azure import AzureSpeechProvider
 from app.providers.base import TTSProvider
 from app.providers.cartesia import CartesiaProvider
-from app.providers.elevenlabs import ElevenLabsProvider
 from app.providers.murf import MurfProvider
 from app.providers.openai import OpenAIProvider
 from app.providers.openrouter import OpenRouterProvider
 
 PROVIDER_CLASSES: tuple[type[TTSProvider], ...] = (
-    ElevenLabsProvider,
     OpenAIProvider,
     CartesiaProvider,
     MurfProvider,

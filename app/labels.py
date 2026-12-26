@@ -4,7 +4,6 @@ from __future__ import annotations
 import re
 
 PROVIDER_LABELS = {
-    "elevenlabs": "ElevenLabs",
     "openai":     "OpenAI",
     "cartesia":   "Cartesia",
     "murf":       "Murf",

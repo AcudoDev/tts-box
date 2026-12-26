@@ -3,8 +3,8 @@
 Prices are USD per 1 000 characters of input text. They're approximations:
 - OpenAI tts-1/tts-1-hd are billed per character (exact).
 - OpenAI gpt-4o-mini-tts is billed per audio token (rough char-based estimate).
-- OpenRouter and ElevenLabs rates are NOT listed here: their providers read them live from
-  the provider's model catalogue and register them with `set_rate()` (see each provider).
+- OpenRouter rates are NOT listed here: its provider reads them live from
+  the model catalogue and registers them with `set_rate()`.
 - Cartesia bills 1 credit per character: rate of the Pro plan ($5 for 100K credits).
 
 Rates below were checked on 2026-12-26 on each vendor's pricing page (Azure: Retail Prices API).
