@@ -103,64 +103,9 @@ def _without_duplicates(
     return fetched
 
 
-# Single source of truth: ISO 639-1 code → (English name, representative ISO 3166-1
-# country for the flag, or None). Covers every code our providers report (incl. a few
-# Azure non-standard truncations like "wu"/"yu"). The flag's country is *representative*
-# of the language, not authoritative (e.g. "en" → GB, "pt" → PT, "ar" → SA).
-_LANGUAGES: dict[str, tuple[str, str | None]] = {
-    "af": ("Afrikaans", "ZA"), "am": ("Amharic", "ET"), "ar": ("Arabic", "SA"),
-    "as": ("Assamese", "IN"), "az": ("Azerbaijani", "AZ"), "ba": ("Bashkir", "RU"),
-    "be": ("Belarusian", "BY"), "bg": ("Bulgarian", "BG"), "bn": ("Bengali", "BD"),
-    "bo": ("Tibetan", "CN"), "bs": ("Bosnian", "BA"), "ca": ("Catalan", "ES"),
-    "ceb": ("Cebuano", "PH"), "crs": ("Seychellois Creole", "SC"), "la": ("Latin", None),
-    "cs": ("Czech", "CZ"), "cy": ("Welsh", "GB"), "da": ("Danish", "DK"),
-    "de": ("German", "DE"), "dv": ("Divehi", "MV"), "el": ("Greek", "GR"),
-    "en": ("English", "GB"), "eo": ("Esperanto", None), "es": ("Spanish", "ES"),
-    "et": ("Estonian", "EE"), "eu": ("Basque", "ES"), "fa": ("Persian", "IR"),
-    "fi": ("Finnish", "FI"), "fil": ("Filipino", "PH"), "fo": ("Faroese", "FO"),
-    "fr": ("French", "FR"), "ga": ("Irish", "IE"), "gl": ("Galician", "ES"),
-    "gu": ("Gujarati", "IN"), "ha": ("Hausa", "NG"), "he": ("Hebrew", "IL"),
-    "hi": ("Hindi", "IN"), "hr": ("Croatian", "HR"), "hu": ("Hungarian", "HU"),
-    "hy": ("Armenian", "AM"), "id": ("Indonesian", "ID"), "is": ("Icelandic", "IS"),
-    "it": ("Italian", "IT"), "iu": ("Inuktitut", "CA"), "ja": ("Japanese", "JP"),
-    "jv": ("Javanese", "ID"), "ka": ("Georgian", "GE"), "kk": ("Kazakh", "KZ"),
-    "km": ("Khmer", "KH"), "kn": ("Kannada", "IN"), "ko": ("Korean", "KR"),
-    "ku": ("Kurdish", "TR"), "ky": ("Kyrgyz", "KG"), "lb": ("Luxembourgish", "LU"),
-    "lo": ("Lao", "LA"), "lt": ("Lithuanian", "LT"), "lv": ("Latvian", "LV"),
-    "mk": ("Macedonian", "MK"), "ml": ("Malayalam", "IN"), "mn": ("Mongolian", "MN"),
-    "mr": ("Marathi", "IN"), "ms": ("Malay", "MY"), "mt": ("Maltese", "MT"),
-    "my": ("Burmese", "MM"), "nb": ("Norwegian Bokmål", "NO"), "ne": ("Nepali", "NP"),
-    "nl": ("Dutch", "NL"), "nn": ("Norwegian Nynorsk", "NO"), "no": ("Norwegian", "NO"),
-    "or": ("Odia", "IN"), "pa": ("Punjabi", "IN"), "pl": ("Polish", "PL"),
-    "ps": ("Pashto", "AF"), "pt": ("Portuguese", "PT"), "ro": ("Romanian", "RO"),
-    "ru": ("Russian", "RU"), "sd": ("Sindhi", "PK"), "si": ("Sinhala", "LK"),
-    "sk": ("Slovak", "SK"), "sl": ("Slovenian", "SI"), "so": ("Somali", "SO"),
-    "sq": ("Albanian", "AL"), "sr": ("Serbian", "RS"), "su": ("Sundanese", "ID"),
-    "sv": ("Swedish", "SE"), "sw": ("Swahili", "TZ"), "ta": ("Tamil", "IN"),
-    "te": ("Telugu", "IN"), "tg": ("Tajik", "TJ"), "th": ("Thai", "TH"),
-    "ti": ("Tigrinya", "ER"), "tk": ("Turkmen", "TM"), "tl": ("Filipino", "PH"),
-    "tr": ("Turkish", "TR"), "tt": ("Tatar", "RU"), "uk": ("Ukrainian", "UA"),
-    "ur": ("Urdu", "PK"), "uz": ("Uzbek", "UZ"), "vi": ("Vietnamese", "VN"),
-    "wu": ("Wu Chinese", "CN"), "xh": ("Xhosa", "ZA"), "yu": ("Cantonese", "HK"),
-    "zh": ("Chinese", "CN"), "zu": ("Zulu", "ZA"),
-}
-
 # Common languages ALWAYS offered in the selector, even if only multilingual voices
-# (which can speak them) are configured. Kept deliberately separate from _LANGUAGES:
-# that map is a lookup table, not the "always show these" set.
+# (which can speak them) are configured.
 _CURATED = {"en", "fr", "es", "de", "it", "pt", "nl", "pl", "ru", "tr", "ar", "hi", "zh", "ja", "ko"}
-
-
-def language_name(code: str) -> str:
-    """English display name; unknown codes fall back to the upper-cased code."""
-    return _LANGUAGES.get(code, (code.upper(),))[0]
-
-
-def flag_country(language: str | None) -> str | None:
-    """Lowercase ISO 3166-1 country code for a language's flag (consumed by the
-    flag-icons CSS class `fi-XX`). None when there's no representative country."""
-    country = _LANGUAGES.get(language or "", (None, None))[1]
-    return country.lower() if country else None
 
 
 def available_languages(fetched: dict[str, dict[str, list[Voice]]]) -> list[str]:
