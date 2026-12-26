@@ -48,6 +48,7 @@ let current = null;                // the comparison shown in Écouter / Départ
 let selected = new Set(store.get("selection", null) ?? store.get("favorites", []));
 let view = "preparer";
 
+const voiceName = name => name === "Default" ? "par défaut" : name;
 const token = (m, v) => `${m.provider}|${m.model}|${v.id}`;
 const clipToken = c => `${c.provider}|${c.model}|${c.voice}`;
 const done = (s = current) => s ? s.clips.filter(c => c.status === "done") : [];
@@ -139,7 +140,7 @@ function drawCatalog() {
 
   render($("catalog"), rows.map(({ m, voices, open }) => {
     const chosen = chosenOf(m), k = esc(keyOf(m)), first = chosen[0] || defaultVoice(m) || voices[0];
-    const names = chosen.length > 1 ? plural(chosen.length, "voix choisie", "voix choisies") : "voix " + esc(first.name);
+    const names = chosen.length > 1 ? plural(chosen.length, "voix choisie", "voix choisies") : "voix " + esc(voiceName(first.name));
     const via = m.provider === "openrouter" ? "" : ", accès direct";
     return `<li class="${chosen.length ? "on" : ""}"><div class="mod">
       <label><input type="checkbox" data-k="m${k}" data-model="${k}" ${chosen.length ? "checked" : ""}><span><b>${esc(m.name)}</b><small>${esc(m.editor)}${via}, ${names}</small></span></label>
@@ -428,7 +429,7 @@ function setBlind(on) {
   }
 }
 const title = c => blind ? `Voix ${shuffled.indexOf(c.id) + 1}` : c.name;
-const who = c => `${c.editor}, voix ${c.label}`;
+const who = c => `${c.editor}, voix ${voiceName(c.label)}`;
 
 async function poll(id) {
   while (true) {
