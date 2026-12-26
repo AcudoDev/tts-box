@@ -193,3 +193,18 @@ async def test_cache_hits_do_not_extend_ttl(monkeypatch):
     now[0] = 3700.0                  # > 1 h after the real fetch → must refetch
     await fetch_all({"counter": p})
     assert p.calls == 2
+
+
+@pytest.mark.parametrize("direct,kept", [
+    ({"eleven_v4": [Voice(id="v", name="Mine")]}, False),  # direct integration works
+    ({}, True),                                            # bad key → OpenRouter's copy
+    (None, True),                                          # not configured
+])
+def test_openrouter_duplicates_dropped_only_if_direct_works(direct, kept):
+    fetched = {"openrouter": {"elevenlabs/eleven-v4": [Voice(id="george", name="george")],
+                              "x-ai/grok-voice-tts-1.0": [Voice(id="eve", name="eve")]}}
+    if direct is not None:
+        fetched["elevenlabs"] = direct
+    out = voice_catalog._without_duplicates(fetched)["openrouter"]
+    assert ("elevenlabs/eleven-v4" in out) is kept
+    assert "x-ai/grok-voice-tts-1.0" in out

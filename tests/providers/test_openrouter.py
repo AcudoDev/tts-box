@@ -34,6 +34,16 @@ CATALOG = {"data": [
      "pricing": {"prompt": "0.000015", "completion": "0"}},
     {"id": "bytedance-seed/seed-audio-1-5", "supported_voices": ["Tim"],
      "pricing": {"prompt": "0", "completion": "0.0025"}},
+    {"id": "mistralai/voxtral-mini-tts-3-1",
+     "supported_voices": ["voice_3150", "gb_oliver_sad", "fr_marie_happy"],
+     "pricing": {"prompt": "0.000013", "completion": "0"}},
+    {"id": "qwen/qwen-audio-3.1-tts-flash",
+     "supported_voices": ["Emily_v3.1", "qwen-audio-3.1-tts-flash-aube_fr",
+                          "qwen-audio-3.1-tts-flash-brisa_es_mx"],
+     "pricing": {"prompt": "0.00000023", "completion": "0.00000187"}},
+    {"id": "bytedance-seed/seed-tts-3-0",
+     "supported_voices": ["multi_female_myra_cmb_v3_uranus_bigtts"],
+     "pricing": {"prompt": "0.00002", "completion": "0"}},
     {"id": "elevenlabs/eleven-v4", "supported_voices": ["x"],
      "pricing": {"prompt": "0.00008", "completion": "0"}},
     {"id": "fish-audio/s1", "supported_voices": [], "expiration_date": "2000-01-01",
@@ -75,9 +85,8 @@ async def test_list_models_comes_from_live_catalog(provider):
     assert "fish-audio/s3-pro" in models
 
 
-async def test_direct_vendors_and_expired_models_are_skipped(provider):
+async def test_expired_models_are_skipped(provider):
     models = await provider.list_models()
-    assert not any(m.startswith("elevenlabs/") for m in models)
     assert "fish-audio/s1" not in models  # expiration_date in the past
 
 
@@ -91,8 +100,10 @@ async def test_prices_are_registered_from_catalog(provider):
     assert estimate_cost_usd("openrouter", "deepgram/aura-2", 1000) == pytest.approx(0.03)
     # Gemini: text tokens priced per char + audio tokens estimated.
     assert estimate_cost_usd("openrouter", "google/gemini-3.8-flash-tts", 1000) > 0.01
-    # Undocumented unit → unknown rather than wrong.
-    assert estimate_cost_usd("openrouter", "bytedance-seed/seed-audio-1-5", 1000) is None
+    # Seed Audio: billed per second of audio ($0.15/min), ~65 s per 1 000 characters.
+    assert estimate_cost_usd("openrouter", "bytedance-seed/seed-audio-1-5", 1000) == (
+        pytest.approx(0.1625)
+    )
 
 
 @respx.mock
@@ -164,6 +175,12 @@ async def test_voice_languages_are_derived(provider):
 
     assert await lang("mistralai/voxtral-mini-tts-2603", "fr_marie_neutral") == "fr"
     assert await lang("mistralai/voxtral-mini-tts-2603", "gb_jane_sad") == "en"
+    assert await lang("mistralai/voxtral-mini-tts-3-1", "fr_marie_happy") == "fr"
+    assert await lang("mistralai/voxtral-mini-tts-3-1", "voice_3150") is None
+    qwen = "qwen/qwen-audio-3.1-tts-flash"
+    assert await lang(qwen, "qwen-audio-3.1-tts-flash-aube_fr") == "fr"
+    assert await lang(qwen, "qwen-audio-3.1-tts-flash-brisa_es_mx") == "es"
+    assert await lang(qwen, "Emily_v3.1") is None
     assert await lang("hexgrad/kokoro-82m", "ff_siwis") == "fr"
     assert await lang("hexgrad/kokoro-82m", "jf_alpha") == "ja"
     assert await lang("canopylabs/orpheus-3b-0.1-ft", "tara") == "en"
@@ -222,3 +239,10 @@ async def test_mp3_rejected_retries_in_pcm_and_remembers(provider, router):
     assert mime == "audio/wav" and calls == ["mp3", "pcm"]
     await provider.synthesize("hi", "heygen/heygen-voice-1", "nadine")
     assert calls == ["mp3", "pcm", "pcm"]  # learned: no second mp3 attempt
+
+
+async def test_technical_voice_ids_get_readable_names(provider):
+    aube = (await provider.list_voices("qwen/qwen-audio-3.1-tts-flash"))[1]
+    assert aube.name == "Aube"
+    myra = (await provider.list_voices("bytedance-seed/seed-tts-3-0"))[0]
+    assert (myra.name, myra.gender, myra.language) == ("Myra cmb", "female", None)

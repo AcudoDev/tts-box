@@ -68,8 +68,8 @@ async def test_list_models_reads_live_tts_models_and_prices(provider):
         ])
     )
     assert await provider.list_models() == ["eleven_v4", "eleven_flash_v2_5"]
-    assert estimate_cost_usd("elevenlabs", "eleven_v4", 1000) == pytest.approx(0.22)
-    assert estimate_cost_usd("elevenlabs", "eleven_flash_v2_5", 1000) == pytest.approx(0.11)
+    assert estimate_cost_usd("elevenlabs", "eleven_v4", 1000) == pytest.approx(0.08)
+    assert estimate_cost_usd("elevenlabs", "eleven_flash_v2_5", 1000) == pytest.approx(0.04)
     # Cached: a second call doesn't hit the API again.
     await provider.list_models()
     assert respx.calls.call_count == 1

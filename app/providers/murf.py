@@ -7,10 +7,14 @@ import httpx
 from app.providers.base import TTSProvider, Voice, locale_from_voice_id
 
 URL = "https://api.murf.ai/v1/speech/generate"
+STREAM_URL = "https://global.api.murf.ai/v1/speech/stream"
+VOICES_URL = "https://api.murf.ai/v1/speech/voices"
 TIMEOUT = httpx.Timeout(30.0)
 
-# Vérifié le 2026-12-19 : /v1/speech/generate refuse GEN2 (« Possible values: GEN3 »).
-_MODELS = ["GEN3"]
+# Vérifié le 2026-12-26 (murf.ai/api/docs) : GEN3 = qualité studio (/generate),
+# falcon-2.1 = temps réel (/stream). GEN2 est refusé.
+FALCON = "falcon-2.1"
+_MODELS = ["GEN3", FALCON]
 
 # ISO 639-1 → Murf locale (fr → fr-FR). Used when no locale is encoded in voiceId
 # (Murf voiceIds are usually locale-prefixed, e.g. "fr-FR-axel").
@@ -39,6 +43,7 @@ _LANG_TO_LOCALE = {
 class MurfProvider(TTSProvider):
     name = "murf"
     api_key_env = "MURF_API_KEY"
+    voices_depend_on_model = True
 
     async def list_models(self, *, refresh: bool = False) -> list[str]:
         return list(_MODELS)
@@ -49,7 +54,8 @@ class MurfProvider(TTSProvider):
         # (capitalized enum Male/Female/NonBinary).
         async with httpx.AsyncClient(timeout=TIMEOUT) as client:
             r = await client.get(
-                "https://api.murf.ai/v1/speech/voices",
+                VOICES_URL,
+                params={"model": model.lower()},  # "gen3" | "falcon-2.1"
                 headers={"api-key": self.api_key},
             )
             r.raise_for_status()
@@ -68,20 +74,18 @@ class MurfProvider(TTSProvider):
     async def synthesize(
         self, text: str, model: str, voice_id: str, language: str | None = None
     ) -> tuple[bytes, str]:
-        body: dict = {
-            "text": text,
-            "voiceId": voice_id,
-            "modelVersion": model,
-            "format": "MP3",
-            "encodeAsBase64": True,
-        }
+        body: dict = {"text": text, "voiceId": voice_id, "format": "MP3"}
+        if model == FALCON:
+            body["model"] = model
+        else:
+            body |= {"modelVersion": model, "encodeAsBase64": True}
         locale = locale_from_voice_id(voice_id) or _LANG_TO_LOCALE.get(language or "")
         if locale:
             body["locale"] = locale
 
         async with httpx.AsyncClient(timeout=TIMEOUT) as client:
             r = await client.post(
-                URL,
+                STREAM_URL if model == FALCON else URL,
                 headers={
                     "api-key": self.api_key,
                     "content-type": "application/json",
@@ -89,8 +93,10 @@ class MurfProvider(TTSProvider):
                 json=body,
             )
             r.raise_for_status()
-            data = r.json()
 
+        if model == FALCON:  # raw audio stream, no JSON envelope
+            return (r.content, "audio/mpeg")
+        data = r.json()
         encoded = data.get("encodedAudio")
         if not encoded:  # we always ask for encodeAsBase64
             raise RuntimeError("Murf response missing encodedAudio")

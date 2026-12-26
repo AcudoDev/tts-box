@@ -18,37 +18,43 @@ _TTL_SECONDS = 3600.0
 
 # The model list, voices and prices are read live from OpenRouter's catalogue
 # (GET /api/v1/models?output_modalities=speech) — nothing to maintain by hand.
-# Vendors that have their own direct integration here are skipped, so a model never
-# appears twice (the direct one exposes the account's own voices).
-_SKIPPED_VENDORS = ("elevenlabs/", "openai/")
+# Vendors that also have a direct integration here are de-duplicated in voice_catalog.
 
-# Audio output tokens per 1 000 input characters (~65 s of speech at 25 tokens/s).
-# Used to estimate token-billed models (Gemini, some Qwen); see _rate_per_1k_chars.
-_AUDIO_TOKENS_PER_1K_CHARS = 1625
+# 1 000 input characters give ~65 s of speech, i.e. 1 625 audio tokens at 25 tokens/s.
+# Used to estimate models billed on their audio output; see _rate_per_1k_chars.
+_AUDIO_SECONDS_PER_1K_CHARS = 65
+_AUDIO_TOKENS_PER_1K_CHARS = 25 * _AUDIO_SECONDS_PER_1K_CHARS
 
 # Models known to speak a single language although their voice ids don't say so.
-_ENGLISH_ONLY_MODELS = ("sesame/", "canopylabs/orpheus")
+_ENGLISH_ONLY_MODELS = ("sesame/", "canopylabs/orpheus", "resembleai/chatterbox-turbo")
 
 # Kokoro voice id = [lang][gender]_[name]; the first letter encodes the language.
 _KOKORO_PREFIX_LANG = {
     "a": "en", "b": "en", "e": "es", "f": "fr",
     "h": "hi", "i": "it", "j": "ja", "p": "pt", "z": "zh",
 }
-# Voxtral 2603 presets: "gb_jane_sad", "en_paul_happy", "fr_marie_neutral".
+# Voxtral presets: "gb_jane_sad", "en_paul_happy", "fr_marie_neutral". Versions 3.x add
+# unnamed "voice_3150"-style ids whose language isn't published.
 _VOXTRAL_PREFIX_LANG = {"gb": "en", "en": "en", "fr": "fr"}
 
 _LOCALE_RE = re.compile(r"^([a-z]{2})-[A-Z]{2}-")      # "fr-FR-Soleil:MAI-Voice-2"
 _SUFFIX_RE = re.compile(r"-([a-z]{2})$")               # "aura-2-agathe-fr"
+# "qwen-audio-3.1-tts-flash-aube_fr", "qwen-audio-3.1-tts-flash-brisa_es_mx"
+_QWEN_RE = re.compile(r"^qwen-audio-.+-([a-z]+)_([a-z]{2,3})(?:_[a-z]{2})?$")
+# "multi_female_myra_cmb_v3_uranus_bigtts" (Seed-TTS: every voice is multilingual)
+_SEED_RE = re.compile(r"^multi_(male|female)_(.+?)_v\d+_\w+$")
 
 
 def _voice_language(model: str, vid: str) -> str | None:
     """Best-effort native language of a voice id; None = generalist (any language)."""
     if model.startswith("hexgrad/kokoro"):
         return _KOKORO_PREFIX_LANG.get(vid[:1])
-    if model.startswith("mistralai/voxtral-mini-tts-2603"):
+    if model.startswith("mistralai/voxtral-"):
         return _VOXTRAL_PREFIX_LANG.get(vid.split("_", 1)[0])
     if model.startswith(_ENGLISH_ONLY_MODELS) or vid.startswith("English_"):
         return "en"
+    if m := _QWEN_RE.match(vid):
+        return m.group(2)
     if m := _LOCALE_RE.match(vid):
         return m.group(1)
     if model.startswith("deepgram/") and (m := _SUFFIX_RE.search(vid)):
@@ -63,7 +69,16 @@ def _voice_name(model: str, vid: str) -> str:
         return vid.split(":")[0].split("-", 2)[2]       # "fr-FR-Soleil:MAI-Voice-2" → "Soleil"
     if vid.startswith("English_"):
         return vid.removeprefix("English_").replace("_", " ")
+    if m := _QWEN_RE.match(vid):
+        return m.group(1).capitalize()
+    if m := _SEED_RE.match(vid):
+        return m.group(2).replace("_", " ").capitalize()
     return vid
+
+
+def _voice_gender(vid: str) -> str | None:
+    m = _SEED_RE.match(vid)
+    return m.group(1) if m else None
 
 
 def _voices(model: dict) -> list[Voice]:
@@ -73,24 +88,28 @@ def _voices(model: dict) -> list[Voice]:
         # entry (empty id → omitted from the request) instead of hiding the model.
         return [Voice(id="", name="Default")]
     mid = model["id"]
-    return [Voice(id=v, name=_voice_name(mid, v), language=_voice_language(mid, v)) for v in ids]
+    return [
+        Voice(id=v, name=_voice_name(mid, v), language=_voice_language(mid, v),
+              gender=_voice_gender(v))
+        for v in ids
+    ]
 
 
 def _rate_per_1k_chars(pricing: dict) -> float | None:
     """USD per 1 000 input characters, from OpenRouter's per-unit prices.
 
     TTS "prompt" is priced per input character. A small "completion" price is per
-    audio output token (Gemini, Qwen); a large one has an undocumented unit
-    (e.g. Seed Audio) → unknown.
+    audio output token (Gemini, Qwen); a large one is per second of audio (Seed Audio:
+    0.0025 in the API, "$0.15 per minute" on its OpenRouter page).
     """
     try:
         prompt = float(pricing.get("prompt") or 0)
         completion = float(pricing.get("completion") or 0)
     except (TypeError, ValueError):
         return None
-    if completion >= 1e-4:
-        return None
-    return prompt * 1000 + completion * _AUDIO_TOKENS_PER_1K_CHARS
+    per_second = completion >= 1e-4
+    units = _AUDIO_SECONDS_PER_1K_CHARS if per_second else _AUDIO_TOKENS_PER_1K_CHARS
+    return prompt * 1000 + completion * units
 
 
 def _is_expired(model: dict) -> bool:
@@ -151,7 +170,7 @@ class OpenRouterProvider(TTSProvider):
             by_model: dict[str, list[Voice]] = {}
             for m in data:
                 mid = m.get("id", "")
-                if not mid or mid.startswith(_SKIPPED_VENDORS) or _is_expired(m):
+                if not mid or _is_expired(m):
                     continue
                 by_model[mid] = _voices(m)
                 set_rate(self.name, mid, _rate_per_1k_chars(m.get("pricing") or {}))

@@ -12,7 +12,11 @@ TIMEOUT = httpx.Timeout(30.0)
 # Azure encodes the actual model in the voice name (XxxNeural, XxxMultilingualNeural,
 # Xxx:DragonHDLatestNeural). The `model` field here is a logical grouping used
 # for UI organization + pricing — it's never sent to the API.
-_MODELS = ["neural-standard", "neural-hd", "neural-multilingual"]
+# Checked 2026-12-26 (learn.microsoft.com: high-definition-voices, mai-voices).
+_MODELS = [
+    "neural-standard", "neural-multilingual", "neural-hd", "neural-hd-flash",
+    "mai-voice", "mai-voice-flash",
+]
 
 
 def _endpoint(region: str) -> str:
@@ -22,9 +26,14 @@ def _endpoint(region: str) -> str:
 def _model_of_voice(short_name: str) -> str:
     """Bucket an Azure ShortName into one of our logical models.
 
-    HD/Dragon voices carry a ':Dragon...' suffix (DragonHDLatest/Omni/Flash);
+    HD/Dragon voices carry a ':Dragon...' suffix (DragonHDLatest/Omni/Flash) and
+    MAI voices a ':MAI-Voice-x[-Flash]' one; both "Flash" variants have their own price;
     multilingual voices end in 'MultilingualNeural'; everything else is standard.
     """
+    if ":MAI-Voice" in short_name:
+        return "mai-voice-flash" if short_name.endswith("-Flash") else "mai-voice"
+    if "DragonHDFlash" in short_name:
+        return "neural-hd-flash"
     if "DragonHD" in short_name:
         return "neural-hd"
     if short_name.endswith("MultilingualNeural"):
@@ -53,7 +62,7 @@ class AzureSpeechProvider(TTSProvider):
     name = "azure"
     api_key_env = "AZURE_SPEECH_KEY"
     # list_voices() returns a different set per logical model (standard / hd /
-    # multilingual), so fetch_all must call it for each model instead of reusing one.
+    # multilingual...), so fetch_all must call it for each model instead of reusing one.
     voices_depend_on_model = True
 
     def __init__(self, api_key: str) -> None:

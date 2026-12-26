@@ -15,7 +15,7 @@ Pick a language, browse **every voice** your configured providers expose, tick a
   <img src="docs/screenshot-dark.png" alt="TTS Box — dark theme" width="49%" />
 </p>
 
-**Providers:** ElevenLabs · OpenAI · Azure Speech · Cartesia · Murf · OpenRouter (Gemini, MAI-Voice, Grok, MiniMax, Deepgram, Qwen, Seed, Fish Audio, Voxtral, Kokoro, HeyGen, Speechify, AssemblyAI, StepFun, and whatever OpenRouter adds next) — hundreds of voices in one place.
+**Providers:** ElevenLabs · OpenAI · Azure Speech · Cartesia · Murf · OpenRouter (Gemini, MAI-Voice, Grok, MiniMax, Deepgram, Qwen, Seed, Fish Audio, Inworld, Chatterbox, Voxtral, Kokoro, HeyGen, Speechify, AssemblyAI, StepFun, and whatever OpenRouter adds next) — hundreds of voices in one place.
 
 ---
 
@@ -53,11 +53,13 @@ Put the keys for the providers you want in `.env` (copy from `.env.example`):
 | Provider | Env var(s) | Get a key |
 |----------|-----------|-----------|
 | ElevenLabs | `ELEVENLABS_API_KEY` | <https://elevenlabs.io> |
-| OpenAI | `OPENAI_API_KEY` | <https://platform.openai.com> |
+| OpenAI (until 2027-01-06¹) | `OPENAI_API_KEY` | <https://platform.openai.com> |
 | Azure Speech | `AZURE_SPEECH_KEY` + `AZURE_SPEECH_REGION` | <https://portal.azure.com> |
 | Cartesia | `CARTESIA_API_KEY` | <https://cartesia.ai> |
 | Murf | `MURF_API_KEY` | <https://murf.ai> |
 | OpenRouter | `OPENROUTER_API_KEY` | <https://openrouter.ai> |
+
+¹ OpenAI [shuts down](https://developers.openai.com/api/docs/deprecations) `tts-1`, `tts-1-hd` and `gpt-4o-mini-tts` on that date; TTS Box hides them from then on.
 
 ## 🎙️ Usage
 
@@ -88,7 +90,7 @@ CI runs both on every push and pull request (`.github/workflows/ci.yml`).
 - **Pull, not push.** A small catalog layer (`app/voice_catalog.py`) calls each provider's `list_models()` and `list_voices()` in parallel, caches the result (1 h TTL), and filters it by the selected language. OpenRouter's model list, voices and prices come from `GET /api/v1/models?output_modalities=speech`; ElevenLabs' models and credit multipliers from `GET /v1/models`. Only the small fixed lists of OpenAI, Azure, Cartesia and Murf are kept in code.
 - **One rule for language.** A voice with a declared language appears only under that language and shows its flag; a voice with no language is a generalist shown under every language with a 🌐.
 - **Server-rendered, no SPA.** Routes return HTML fragments swapped in by HTMX; theming and small interactions are native CSS custom properties + a few lines of vanilla JS.
-- **No duplicates.** OpenRouter models from vendors that have a direct integration here (ElevenLabs, OpenAI) are skipped, because the direct integration exposes your account's own voices. Everything else OpenRouter offers (Gemini, Voxtral, MAI-Voice…) goes through OpenRouter; models past their `expiration_date` are hidden.
+- **No duplicates.** OpenRouter models from vendors that have a direct integration here (e.g. ElevenLabs) are hidden while that integration works, because it exposes your account's own voices. Without a working ElevenLabs key, its models stay available through OpenRouter. Everything else OpenRouter offers (Gemini, Voxtral, MAI-Voice…) goes through OpenRouter; models past their `expiration_date` are hidden.
 
 ## 📦 Tech stack
 

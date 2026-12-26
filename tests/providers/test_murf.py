@@ -14,7 +14,29 @@ def provider():
 
 
 async def test_list_models(provider):
-    assert "GEN3" in await provider.list_models()
+    assert await provider.list_models() == ["GEN3", "falcon-2.1"]
+
+
+@respx.mock
+async def test_falcon_streams_raw_audio(provider):
+    route = respx.post("https://global.api.murf.ai/v1/speech/stream").mock(
+        return_value=httpx.Response(200, content=b"MP3DATA")
+    )
+    audio, mime = await provider.synthesize("salut", "falcon-2.1", "fr-FR-axel", language="fr")
+    assert (audio, mime) == (b"MP3DATA", "audio/mpeg")
+    body = json.loads(route.calls.last.request.content)
+    assert body == {"text": "salut", "voiceId": "fr-FR-axel", "format": "MP3",
+                    "model": "falcon-2.1", "locale": "fr-FR"}
+
+
+@pytest.mark.parametrize("model,param", [("GEN3", "gen3"), ("falcon-2.1", "falcon-2.1")])
+@respx.mock
+async def test_list_voices_filters_by_model(provider, model, param):
+    route = respx.get("https://api.murf.ai/v1/speech/voices").mock(
+        return_value=httpx.Response(200, json=[])
+    )
+    await provider.list_voices(model)
+    assert route.calls.last.request.url.params["model"] == param
 
 
 @respx.mock
