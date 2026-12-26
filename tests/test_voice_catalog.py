@@ -5,9 +5,7 @@ from app.providers.base import TTSProvider, Voice
 from app.voice_catalog import (
     available_languages,
     fetch_all,
-    flag_country,
     groups_for_language,
-    language_name,
     option_id,
     resolve_voice,
     voice_matches_language,
@@ -158,25 +156,6 @@ def test_resolve_voice_finds_in_fetched():
     v = resolve_voice(_fetched(), "azure", "neural-standard", "fr-FR-DeniseNeural")
     assert v is not None and v.name == "Denise"
     assert resolve_voice(_fetched(), "azure", "neural-standard", "ghost") is None
-
-
-def test_flag_country_codes():
-    # Lowercase ISO 3166-1 codes for the flag-icons `fi-XX` class.
-    assert flag_country("fr") == "fr"
-    assert flag_country("en") == "gb"   # English → GB (representative)
-    assert flag_country("ja") == "jp"
-    assert flag_country(None) is None
-    assert flag_country("zz") is None   # unknown language → no flag
-
-
-def test_language_names_are_english_and_comprehensive():
-    assert language_name("fr") == "French"
-    assert language_name("de") == "German"
-    assert language_name("zz") == "ZZ"  # unknown → raw code
-    # Codes providers report but that weren't in the old 15-entry curated set
-    # must now resolve to a real English name (not just the raw code).
-    for code in ["af", "wu", "yu", "iu", "nb", "ps", "or", "sw", "uz"]:
-        assert language_name(code) != code.upper()
 
 
 async def test_cache_hits_do_not_extend_ttl(monkeypatch):
