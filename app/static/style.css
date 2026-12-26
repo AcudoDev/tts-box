@@ -43,6 +43,7 @@ textarea{font-size:1.2rem;line-height:1.5;min-height:9.5em;resize:vertical}
 .vs ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:0 16px}
 .cat input{width:24px;height:24px;accent-color:var(--key);margin:0}
 .cat b{display:block;line-height:1.25}
+.cat label small+small{display:block}
 .cat small,.li small{font-size:.92rem;color:var(--soft)}
 .num{text-align:right;font-variant-numeric:tabular-nums}
 .go{position:sticky;bottom:0;background:var(--deep);color:var(--on);z-index:3}

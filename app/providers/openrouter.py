@@ -8,6 +8,7 @@ from datetime import date
 
 import httpx
 
+from app.dates import set_added
 from app.pricing import set_rate
 from app.providers.base import TTSProvider, Voice, mime_of
 
@@ -174,6 +175,7 @@ class OpenRouterProvider(TTSProvider):
                     continue
                 by_model[mid] = _voices(m)
                 set_rate(self.name, mid, _rate_per_1k_chars(m.get("pricing") or {}))
+                set_added(self.name, mid, m.get("created"))
             self._voices_by_model = by_model
             self._fetched_at = time.monotonic()
         return list(self._voices_by_model)

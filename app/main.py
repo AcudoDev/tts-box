@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app import history, voice_catalog
+from app.dates import model_date
 from app.labels import PROVIDER_LABELS, editor_name, model_name
 from app.pricing import estimate_cost_usd
 from app.registry import PROVIDER_CLASSES, load_providers
@@ -98,6 +99,7 @@ async def catalog(
             "name": model_name(model),
             "editor": editor_name(provider, model),
             "usd_per_1k": estimate_cost_usd(provider, model, 1000),
+            "date": model_date(provider, model),
             "voices": [
                 {"oid": option_id(provider, model, v.id), "id": v.id, "name": v.name,
                  "gender": v.gender, "native": v.language == language}

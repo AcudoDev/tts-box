@@ -5,6 +5,7 @@ import httpx
 import pytest
 import respx
 
+from app.dates import model_date
 from app.pricing import estimate_cost_usd
 from app.providers.openrouter import (
     MODELS_URL,
@@ -16,6 +17,7 @@ from app.providers.openrouter import (
 # Trimmed copy of GET /api/v1/models?output_modalities=speech (shape as of 2026-12-18).
 CATALOG = {"data": [
     {"id": "google/gemini-3.8-flash-tts", "supported_voices": ["Zephyr", "Kore"],
+     "created": 1790121600,
      "pricing": {"prompt": "0.0000005", "completion": "0.000009"}},
     {"id": "mistralai/voxtral-mini-tts-2603",
      "supported_voices": ["en_paul_neutral", "gb_jane_sad", "fr_marie_neutral"],
@@ -83,6 +85,13 @@ async def test_list_models_comes_from_live_catalog(provider):
     models = await provider.list_models()
     assert "google/gemini-3.8-flash-tts" in models
     assert "fish-audio/s3-pro" in models
+
+
+async def test_added_dates_are_registered_from_catalog(provider):
+    await provider.list_models()
+    assert model_date("openrouter", "google/gemini-3.8-flash-tts") == {
+        "day": "2026-09-23", "kind": "added"}
+    assert model_date("openrouter", "hexgrad/kokoro-82m") is None      # no `created` field
 
 
 async def test_expired_models_are_skipped(provider):
