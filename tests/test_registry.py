@@ -25,4 +25,4 @@ def test_load_returns_only_providers_with_keys(monkeypatch):
 
 def test_registry_lists_every_provider_once():
     names = [cls.name for cls in registry.PROVIDER_CLASSES]
-    assert sorted(names) == ["azure", "cartesia", "elevenlabs", "murf", "openai", "openrouter"]
+    assert sorted(names) == ["azure", "cartesia", "murf", "openai", "openrouter"]
