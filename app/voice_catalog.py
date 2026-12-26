@@ -39,6 +39,7 @@ _cache: dict[tuple[str, str], tuple[float, list[Voice]]] = {}
 # Why a provider's catalogue could not be read, so the page can say it instead of
 # silently hiding the provider. Cleared as soon as the provider answers again.
 errors: dict[str, Exception] = {}
+_fetching = asyncio.Lock()
 
 
 async def _voices_for(name: str, provider: TTSProvider, model: str, *, refresh: bool) -> list[Voice]:
@@ -56,6 +57,13 @@ async def fetch_all(
     providers: dict[str, TTSProvider], *, refresh: bool = False
 ) -> dict[str, dict[str, list[Voice]]]:
     """{provider_name: {model: [Voice]}} — parallélisé, caché (TTL 1 h)."""
+    async with _fetching:      # a page load asks twice at once: the second call reads the cache
+        return await _fetch_all(providers, refresh=refresh)
+
+
+async def _fetch_all(
+    providers: dict[str, TTSProvider], *, refresh: bool
+) -> dict[str, dict[str, list[Voice]]]:
     async def _one(name: str, provider: TTSProvider) -> tuple[str, dict[str, list[Voice]]]:
         errors.pop(name, None)
         try:

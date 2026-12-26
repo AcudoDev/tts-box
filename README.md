@@ -24,11 +24,12 @@ Pick a language, tick voices from any provider, listen to them read the same tex
 - 🔍 **Live model & voice discovery** — OpenRouter and ElevenLabs models (with their prices) and every voice are fetched from the providers' APIs at runtime (cached 1 h), never hard-coded. A new model or voice just appears. Hit **Actualiser la liste** to re-fetch.
 - 🌍 **Language-aware** — choose a target language and the catalog narrows to it: native voices are picked first, while multilingual generalists (OpenAI, Gemini…) stay available for any language.
 - 🆕 **Newest first** — models are sorted by date by default. Each row says which date it is: the vendor's release date, or the day the model joined OpenRouter. No published date, no guess.
+- 🧪 **Never tested yet** — each model says whether you have tried it and how you rated it; one click picks the 8 newest you have never heard.
 - 💸 **Cost before you generate** — an estimate for the whole selection, with a second click above $0.50, and a price per hour of audio for every model.
 - 🎧 **One player for everything** — keyboard-driven (`Space`, `↑` `↓`, `1`-`5`), waveforms, same loudness for every voice, and an option to switch voice at the same point of the text.
 - 🙈 **Blind mode and duels** — hide the names while rating, then settle close calls A against B.
 - 🏆 **Summary** — ranking, best value, and preference plotted against price, for one comparison or all of them.
-- 🗂️ **History** — every comparison, with its ratings, is kept in `outputs/` and can be replayed for free.
+- 🗂️ **History** — every comparison, with its ratings, is kept in `outputs/`: replay it for free, or start again with the same text and voices.
 - 🚨 **Clear failures** — a provider whose key is refused is named instead of silently missing; failed clips say why and can be retried.
 - 🎨 **Light & dark themes** — follows your OS, with a manual toggle.
 - ♿ **Accessible** — highly legible typeface, adjustable text size, full keyboard use, screen-reader announcements, visible focus, `prefers-reduced-motion`.
@@ -68,7 +69,7 @@ Put the keys for the providers you want in `.env` (copy from `.env.example`):
 ## 🎙️ Usage
 
 1. **Préparer** — pick a language and a text, tick models (one voice each by default, open a model to choose others), check the estimated cost, then **Générer** (or `Ctrl+Enter`).
-2. **Écouter** — clips arrive as each provider responds. Listen, rate from 1 to 5, download.
+2. **Écouter** — clips arrive as each provider responds. Listen, then rate from 1 to 5: with **Enchaîner** on, your rating plays the next voice. Download what you keep.
 3. **Départager** — blind A/B duels between your best-rated voices.
 4. **Bilan** — your favourite, the best value and the full ranking.
 

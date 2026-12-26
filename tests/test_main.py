@@ -1,3 +1,4 @@
+import asyncio
 import time
 
 import httpx
@@ -167,3 +168,31 @@ def test_download_name_readable_and_cross_os_safe():
     assert name("Roger - Laid-Back, Casual", "elevenlabs", "mp3") == "Roger - Laid-Back Casual-elevenlabs.mp3"
     assert name("Évariste", "azure", "wav") == "Évariste-azure.wav"
     assert not set("/:") & set(name("google/gemini: v3", "openrouter", "wav"))
+
+
+def test_past_comparisons_do_not_wait_for_the_providers(client, azure, monkeypatch):
+    _generate(client)
+    voice_catalog._cache.clear()
+
+    async def offline(*_, **__):
+        raise AssertionError("the catalogue was read")
+
+    monkeypatch.setattr(voice_catalog, "fetch_all", offline)
+    [s] = client.get("/api/sessions").json()
+    assert s["clips"][0]["label"] == "Denise"
+
+
+async def test_concurrent_reads_fetch_the_catalog_once():
+    class Counting(FakeAzure):
+        listed = 0
+
+        async def list_voices(self, model):
+            Counting.listed += 1
+            await asyncio.sleep(0)
+            return await super().list_voices(model)
+
+    voice_catalog._cache.clear()
+    providers = {"azure": Counting("k")}
+    await asyncio.gather(*(voice_catalog.fetch_all(providers) for _ in range(3)))
+    voice_catalog._cache.clear()
+    assert Counting.listed == 1

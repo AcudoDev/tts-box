@@ -145,7 +145,8 @@ def _with_names(session: dict) -> dict:
 
 @app.get("/api/sessions")
 async def sessions():
-    known = await _known_voices()
+    # Past comparisons must not wait for the providers unless an old folder needs them.
+    known = await _known_voices() if history.has_legacy() else {}
     return [_with_names(s) for s in history.load_all(known, SYNTH.is_running)]
 
 
