@@ -1,20 +1,21 @@
 from __future__ import annotations
 
-import re
-from datetime import datetime
+import uuid
 from pathlib import Path
 from typing import Annotated
 
 import truststore
 from dotenv import load_dotenv
-from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, Response
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel, Field
 
-from app import voice_catalog
-from app.registry import load_providers
-from app.synthesizer import Synthesizer
+from app import history, voice_catalog
+from app.labels import PROVIDER_LABELS, editor_name, model_name
+from app.pricing import estimate_cost_usd
+from app.registry import PROVIDER_CLASSES, load_providers
+from app.synthesizer import Synthesizer, format_error
 from app.voice_catalog import Selection, option_id
 
 # Verify HTTPS against the OS trust store instead of certifi's bundle, so the app works
@@ -23,20 +24,13 @@ from app.voice_catalog import Selection, option_id
 truststore.inject_into_ssl()
 load_dotenv()
 
-ROOT = Path(__file__).resolve().parent
+STATIC = Path(__file__).resolve().parent / "static"
 
 app = FastAPI()
-app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
-templates = Jinja2Templates(directory=ROOT / "templates")
-templates.env.filters["flag_country"] = voice_catalog.flag_country
-# Cache-buster: a stale cached stylesheet would pair old CSS with new markup.
-templates.env.globals["css_version"] = int((ROOT / "static" / "style.css").stat().st_mtime)
-
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 PROVIDERS = load_providers()
-SYNTH = Synthesizer(on_done=lambda *a: _save_clip(*a))
-
-DEFAULT_LANG = "en"
+SYNTH = Synthesizer(on_result=history.record)
 
 # Sample text per language (ISO 639-1 key, fallback = EN).
 # Each sentence exercises prosody, rhythm and naturalness — useful for TTS comparison.
@@ -83,179 +77,156 @@ SAMPLE_TEXT: dict[str, str] = {
 }
 
 
-# Provider display labels. Accent colors live in style.css as --p-* tokens keyed
-# on [data-provider] (see "Provider accent tokens").
-PROVIDER_LABELS = {
-    "elevenlabs": "ElevenLabs",
-    "openai":     "OpenAI",
-    "cartesia":   "Cartesia",
-    "murf":       "Murf",
-    "azure":      "Azure Speech",
-    "openrouter": "OpenRouter",
-}
+@app.get("/", response_class=HTMLResponse)
+async def index():
+    # Cache-buster: a stale cached script or stylesheet would not match new markup.
+    version = max(int(p.stat().st_mtime) for p in STATIC.iterdir())
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    return HTMLResponse(html.replace("__V__", str(version)), headers={"cache-control": "no-cache"})
 
 
-_MIME_TO_EXT = {
-    "audio/mpeg": "mp3",
-    "audio/mp3": "mp3",
-    "audio/wav": "wav",
-    "audio/x-wav": "wav",
-    "audio/ogg": "ogg",
-}
-
-
-def _ext_for(mime: str | None) -> str:
-    return _MIME_TO_EXT.get((mime or "").lower(), "mp3")
-
-
-def _download_name(label: str, provider: str, ext: str) -> str:
-    """Readable, cross-OS-safe download filename, e.g. 'Rachel-elevenlabs.mp3'.
-
-    Strips characters that are illegal on Windows/macOS (slashes, colons, commas,
-    parentheses…) while keeping Unicode letters (accents, CJK).
-    """
-    base = re.sub(r"[^\w\-. ]", "", f"{label}-{provider}")
-    base = re.sub(r"\s+", " ", base).strip().rstrip(".")
-    return f"{base or 'audio'}.{ext}"
-
-
-# Every generated clip is also written here, so it survives a server restart and can be
-# played or downloaded again without paying for a new generation.
-OUTPUTS = ROOT.parent / "outputs"
-
-
-def _session_dir(session_id: str) -> Path | None:
-    return next(iter(sorted(OUTPUTS.glob(f"*_{session_id}"))), None) if OUTPUTS.exists() else None
-
-
-def _save_clip(session_id: str, text: str, sel: Selection, res) -> None:
-    folder = _session_dir(session_id)
-    if folder is None:
-        folder = OUTPUTS / f"{datetime.now():%Y-%m-%d_%H%M%S}_{session_id}"
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder / "texte.txt").write_text(text, encoding="utf-8")
-    ext = _ext_for(res.mime)
-    name = _download_name(f"{sel.label}-{sel.provider}", sel.model.split("/")[-1], ext)
-    (folder / f"{sel.id}__{name}").write_bytes(res.audio)
-
-
-async def _voices_context(lang: str, *, refresh: bool = False) -> dict:
+@app.get("/api/catalog")
+async def catalog(
+    language: Annotated[str, Query(max_length=10)] = "en", refresh: bool = False
+):
+    """Models and voices that speak `language`, with prices and each provider's state."""
     fetched = await voice_catalog.fetch_all(PROVIDERS, refresh=refresh)
-    groups = voice_catalog.groups_for_language(fetched, PROVIDER_LABELS, lang)
-    languages = voice_catalog.available_languages(fetched)
+    models = [
+        {
+            "provider": provider,
+            "model": model,
+            "name": model_name(model),
+            "editor": editor_name(provider, model),
+            "usd_per_1k": estimate_cost_usd(provider, model, 1000),
+            "voices": [
+                {"oid": option_id(provider, model, v.id), "id": v.id, "name": v.name,
+                 "gender": v.gender, "native": v.language == language}
+                for v in voices
+            ],
+        }
+        for provider, by_model in voice_catalog.groups_for_language(
+            fetched, PROVIDER_LABELS, language)
+        for model, voices in by_model
+    ]
     return {
-        "groups": groups,
-        "languages": [(code, voice_catalog.language_name(code)) for code in languages],
-        "current_lang": lang,
-        "provider_labels": PROVIDER_LABELS,
+        "languages": voice_catalog.available_languages(fetched),
+        "sample": SAMPLE_TEXT.get(language, SAMPLE_TEXT["en"]),
+        "models": models,
+        "providers": [
+            {
+                "name": PROVIDER_LABELS.get(cls.name, cls.name),
+                "key": cls.api_key_env,
+                "configured": cls.name in PROVIDERS,
+                "error": format_error(e) if (e := voice_catalog.errors.get(cls.name)) else None,
+            }
+            for cls in PROVIDER_CLASSES
+        ],
     }
 
 
-@app.get("/", response_class=HTMLResponse)
-async def index(request: Request):
-    ctx = await _voices_context(DEFAULT_LANG)
-    ctx["request"] = request
-    ctx["sample_text"] = SAMPLE_TEXT[DEFAULT_LANG]
-    ctx["sample_texts"] = SAMPLE_TEXT  # passed as-is; template uses | tojson
-    return templates.TemplateResponse(request, "index.html", ctx)
-
-
-@app.get("/voices", response_class=HTMLResponse)
-async def voices(request: Request, language: str = DEFAULT_LANG, refresh: bool = False):
-    # Query param is "language" to match the <select name="language"> that triggers it
-    # (and the POST /generate form field), so switching language in the UI actually filters.
-    ctx = await _voices_context(language, refresh=refresh)
-    ctx["request"] = request
-    return templates.TemplateResponse(request, "_voices.html", ctx)
-
-
-@app.post("/generate", response_class=HTMLResponse)
-async def generate(
-    request: Request,
-    text: Annotated[str, Form()],
-    language: Annotated[str, Form()] = DEFAULT_LANG,
-    selected: Annotated[list[str], Form()] = [],
-):
+async def _known_voices() -> dict[str, dict]:
+    """Clip id → voice, to name the clips of folders saved before session.json existed."""
     fetched = await voice_catalog.fetch_all(PROVIDERS)
-    items: list[tuple[Selection, object]] = []
-    seen: set[str] = set()
-    for token in selected:
-        try:
-            provider_name, model, voice = token.split("|", 2)
-        except ValueError:
+    return {
+        option_id(p, m, v.id): {"label": v.name, "provider": p, "model": m, "voice": v.id}
+        for p, by_model in fetched.items() for m, voices in by_model.items() for v in voices
+    }
+
+
+def _with_names(session: dict) -> dict:
+    for c in session["clips"]:
+        c["name"] = model_name(c["model"])
+        c["editor"] = editor_name(c["provider"], c["model"])
+        c["usd_per_1k"] = estimate_cost_usd(c["provider"], c["model"], 1000)
+    return session
+
+
+@app.get("/api/sessions")
+async def sessions():
+    known = await _known_voices()
+    return [_with_names(s) for s in history.load_all(known, SYNTH.is_running)]
+
+
+async def _session_or_404(session_id: str) -> dict:
+    folder = history.session_dir(session_id)
+    legacy = folder is not None and not (folder / "session.json").exists()
+    known = await _known_voices() if legacy else {}
+    session = history.load(folder, known, SYNTH.is_running) if folder else None
+    if session is None:
+        raise HTTPException(404, "unknown session")
+    return _with_names(session)
+
+
+@app.get("/api/sessions/{session_id}")
+async def session(session_id: str):
+    return await _session_or_404(session_id)
+
+
+class Generation(BaseModel):
+    text: str = Field(min_length=1)
+    language: str
+    selected: list[str] = Field(min_length=1)   # "provider|model|voice"
+
+
+@app.post("/api/sessions")
+async def generate(body: Generation):
+    fetched = await voice_catalog.fetch_all(PROVIDERS)
+    chosen: dict[str, Selection] = {}
+    for token in body.selected:
+        provider, model, voice = (token.split("|", 2) + ["", ""])[:3]
+        if provider not in PROVIDERS or not model:
             continue
-        provider = PROVIDERS.get(provider_name)
-        if not provider:
-            continue
-        oid = option_id(provider_name, model, voice)
-        if oid in seen:
-            continue
-        seen.add(oid)
-        resolved = voice_catalog.resolve_voice(fetched, provider_name, model, voice)
-        label = resolved.name if resolved else voice
+        oid = option_id(provider, model, voice)
+        resolved = voice_catalog.resolve_voice(fetched, provider, model, voice)
+        chosen[oid] = Selection(
+            id=oid, label=resolved.name if resolved else voice, provider=provider,
+            model=model, voice=voice, language=body.language or None,
+        )
+    if not chosen or not body.text.strip():
+        raise HTTPException(422, "nothing to generate")
+    session_id = uuid.uuid4().hex[:8]
+    # On disk before any paid call: if the folder can't be written, nothing is spent.
+    history.create(session_id, body.text, body.language, list(chosen.values()))
+    for sel in chosen.values():
+        SYNTH.start(session_id, body.text, sel, PROVIDERS[sel.provider])
+    return await _session_or_404(session_id)
+
+
+@app.post("/api/sessions/{session_id}/retry/{clip_id}")
+async def retry(session_id: str, clip_id: str):
+    current = await _session_or_404(session_id)
+    clip = next((c for c in current["clips"] if c["id"] == clip_id), None)
+    if clip is None or clip["voice"] is None:
+        raise HTTPException(404, "unknown clip")
+    if clip["provider"] not in PROVIDERS:
+        raise HTTPException(409, "provider has no API key")
+    if clip["status"] == "error":
         sel = Selection(
-            id=oid, label=label, provider=provider_name,
-            model=model, voice=voice, language=language or None,
+            id=clip_id, label=clip["label"], provider=clip["provider"], model=clip["model"],
+            voice=clip["voice"], language=current["language"],
         )
-        items.append((sel, provider))
+        history.mark_pending(session_id, clip_id)
+        SYNTH.start(session_id, current["text"], sel, PROVIDERS[sel.provider])
+    return await _session_or_404(session_id)
 
-    session_id = SYNTH.start_session(text, items)
-    return templates.TemplateResponse(
-        request, "_card_grid.html",
-        {"session_id": session_id, "selected": [s for s, _ in items]},
+
+class Opinion(BaseModel):
+    ratings: dict[str, Annotated[int, Field(ge=1, le=5)]]
+    duels: list[tuple[str, str, Annotated[float, Field(ge=0, le=1)]]]   # a, b, score of a
+
+
+@app.put("/api/sessions/{session_id}/opinion", status_code=204)
+async def opinion(session_id: str, body: Opinion):
+    if not history.save_opinion(session_id, body.ratings, body.duels):
+        raise HTTPException(404, "unknown session")
+
+
+@app.get("/audio/{session_id}/{clip_id}")
+async def audio(session_id: str, clip_id: str):
+    path = history.audio_file(session_id, clip_id)
+    if path is None:
+        raise HTTPException(404, "audio not available")
+    return FileResponse(
+        path, media_type=history.EXT_TO_MIME.get(path.suffix[1:], "audio/mpeg"),
+        filename=path.name.split("__", 1)[1], content_disposition_type="inline",
     )
-
-
-@app.get("/result/{session_id}/{option_id}", response_class=HTMLResponse)
-async def result(request: Request, session_id: str, option_id: str):
-    option = SYNTH.get_selection(session_id, option_id)
-    res = SYNTH.get(session_id, option_id)
-    if option is None or res is None:
-        raise HTTPException(404, "unknown session or option")
-
-    if res.status == "pending":
-        return templates.TemplateResponse(
-            request, "card_loading.html", {"option": option, "session_id": session_id},
-        )
-    if res.status == "error":
-        return templates.TemplateResponse(
-            request, "card_error.html",
-            {
-                "option": option, "session_id": session_id,
-                "error_msg": res.error_msg, "latency_ms": res.latency_ms,
-            },
-        )
-    ext = _ext_for(res.mime)
-    return templates.TemplateResponse(
-        request, "card_done.html",
-        {
-            "option": option, "session_id": session_id, "latency_ms": res.latency_ms,
-            "ext": ext, "char_count": res.char_count, "cost_usd": res.cost_usd,
-            "download_name": _download_name(option.label, option.provider, ext),
-        },
-    )
-
-
-@app.post("/retry/{session_id}/{option_id}", response_class=HTMLResponse)
-async def retry(request: Request, session_id: str, option_id: str):
-    option = SYNTH.retry(session_id, option_id)
-    if option is None:
-        raise HTTPException(404, "unknown session or option")
-    return templates.TemplateResponse(
-        request, "card_loading.html", {"option": option, "session_id": session_id},
-    )
-
-
-@app.get("/audio/{session_id}/{option_id}.{ext}")
-async def audio(session_id: str, option_id: str, ext: str):
-    res = SYNTH.get(session_id, option_id)
-    if res is not None and res.status == "done" and res.audio is not None:
-        return Response(content=res.audio, media_type=res.mime or "audio/mpeg")
-    # Not in memory (server restarted, or a newer generation replaced it): use the saved copy.
-    if re.fullmatch(r"\w+", session_id) and re.fullmatch(r"\w+", option_id):
-        folder = _session_dir(session_id)
-        saved = next(folder.glob(f"{option_id}__*"), None) if folder else None
-        if saved:
-            mime = next((m for m, e in _MIME_TO_EXT.items() if e == saved.suffix[1:]), None)
-            return Response(content=saved.read_bytes(), media_type=mime or "audio/mpeg")
-    raise HTTPException(404, "audio not available")

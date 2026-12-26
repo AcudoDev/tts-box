@@ -36,6 +36,9 @@ def voice_matches_language(voice: Voice, lang: str) -> bool:
 _TTL_SECONDS = 3600.0
 # clé (provider_name, model) → (timestamp, list[Voice])
 _cache: dict[tuple[str, str], tuple[float, list[Voice]]] = {}
+# Why a provider's catalogue could not be read, so the page can say it instead of
+# silently hiding the provider. Cleared as soon as the provider answers again.
+errors: dict[str, Exception] = {}
 
 
 async def _voices_for(name: str, provider: TTSProvider, model: str, *, refresh: bool) -> list[Voice]:
@@ -54,6 +57,7 @@ async def fetch_all(
 ) -> dict[str, dict[str, list[Voice]]]:
     """{provider_name: {model: [Voice]}} — parallélisé, caché (TTL 1 h)."""
     async def _one(name: str, provider: TTSProvider) -> tuple[str, dict[str, list[Voice]]]:
+        errors.pop(name, None)
         try:
             models = await provider.list_models(refresh=refresh)
             if not provider.voices_depend_on_model and models:
@@ -65,6 +69,7 @@ async def fetch_all(
             )
             return name, dict(zip(models, results))
         except Exception as e:
+            errors[name] = e
             # A broken provider (bad key, rate-limit, network outage) must not break
             # the whole catalog — skip it and let the healthy providers render.
             print(f"[voice_catalog] listing voices for '{name}' failed: {e}", file=sys.stderr)

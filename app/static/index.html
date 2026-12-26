@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TTS Box</title>
+<script>
+// Before the first paint: saved theme and text size.
+try {
+  const t = localStorage.getItem("tts_box_theme");
+  if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+  document.documentElement.style.fontSize = (localStorage.getItem("tts_box_size") || 100) + "%";
+} catch {}
+</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%3E%3Crect%20x='1'%20y='1'%20width='22'%20height='22'%20rx='6'%20fill='%2306373d'/%3E%3Cg%20fill='%23ff7a59'%3E%3Crect%20x='6'%20y='10'%20width='3'%20height='7'%20rx='1.5'/%3E%3Crect%20x='10.5'%20y='6'%20width='3'%20height='11'%20rx='1.5'/%3E%3Crect%20x='15'%20y='12'%20width='3'%20height='5'%20rx='1.5'/%3E%3C/g%3E%3C/svg%3E">
+<!-- Atkinson Hyperlegible Next: drawn for maximum legibility (Braille Institute, OFL). -->
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="/static/style.css?v=__V__">
+</head>
+<body>
+<header><div class="w">
+  <span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="2.5" width="19" height="19" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><g fill="currentColor"><rect x="7" y="10" width="2.4" height="7" rx="1.2"/><rect x="10.8" y="6.5" width="2.4" height="10.5" rx="1.2"/><rect x="14.6" y="12" width="2.4" height="5" rx="1.2"/></g></svg>TTS Box</span>
+  <nav aria-label="Étapes"><a href="#preparer">Préparer</a><a href="#ecouter">Écouter</a><a href="#departager">Départager</a><a href="#bilan">Bilan</a></nav>
+  <div class="size"><button id="theme"></button><button id="smaller" aria-label="Réduire le texte">A−</button><button id="larger" aria-label="Agrandir le texte">A+</button></div>
+</div></header>
+
+<main>
+<section id="preparer"><div class="w">
+  <h1>Que veux-tu faire dire, et par qui ?</h1>
+  <div class="prep">
+    <div class="stack">
+      <h2><label for="lang">Langue</label></h2>
+      <select id="lang"></select>
+      <h2><label for="text">Texte</label></h2>
+      <div class="row" id="samples"></div>
+      <textarea id="text"></textarea>
+      <p class="soft" id="chars"></p>
+      <div id="providers"></div>
+      <div id="history"></div>
+    </div>
+    <div class="stack">
+      <h2>Voix</h2>
+      <div class="row" id="picks"></div>
+      <div class="tools">
+        <div><label class="sr" for="search">Chercher un modèle, un éditeur ou une voix</label><input type="search" id="search" placeholder="Modèle, éditeur ou voix" autocomplete="off"></div>
+        <div class="row">
+          <label class="sr" for="gender">Genre de la voix</label>
+          <select id="gender"><option value="">Tous genres</option><option value="female">Voix de femme</option><option value="male">Voix d'homme</option></select>
+          <label class="sr" for="order">Trier les modèles</label>
+          <select id="order"><option value="editor">Par éditeur</option><option value="price">Du moins cher au plus cher</option></select>
+          <button class="b" id="only" aria-pressed="false">Choisies seulement</button>
+          <button class="b" id="refresh">Actualiser la liste</button>
+        </div>
+      </div>
+      <ul class="cat" id="catalog"></ul>
+      <p id="empty" role="status"></p>
+    </div>
+  </div>
+</div></section>
+
+<section id="ecouter" hidden>
+  <div class="w" id="no-session" hidden><h1>Rien à écouter pour l'instant</h1><p class="row" style="margin-top:18px"><a class="b hot" href="#preparer">Choisir des voix</a></p></div>
+  <div class="lis" id="listen">
+    <div class="deck" role="region" aria-label="Lecteur">
+      <p class="soft" id="position"></p>
+      <div><h1 id="name"></h1><p class="soft" id="meta"></p></div>
+      <div class="wave" id="wave"></div>
+      <div class="row"><button class="b" id="prev" aria-label="Voix précédente">←</button><button class="b hot play" id="play">Écouter</button><button class="b" id="next" aria-label="Voix suivante">→</button><a class="b" id="download">Télécharger</a></div>
+      <div class="rate" id="rate" role="group" aria-label="Note de cette voix"></div>
+      <div class="row opt">
+        <button class="b" id="blind" aria-pressed="false" title="Cache les noms et mélange l'ordre">À l'aveugle</button>
+        <button class="b" id="level" title="Une voix plus forte paraît souvent meilleure">Même volume</button>
+        <button class="b" id="same" title="En changeant de voix, reprend au même endroit du texte">Même passage</button>
+        <button class="b" id="chain" title="Passe à la voix suivante à la fin de chaque extrait">Enchaîner</button>
+      </div>
+      <p class="soft opt"><kbd>Espace</kbd> écouter <kbd>1</kbd> à <kbd>5</kbd> noter <kbd>↑</kbd> <kbd>↓</kbd> changer de voix</p>
+    </div>
+    <div class="side">
+      <p class="soft" id="about"></p>
+      <div class="row" style="justify-content:space-between;margin-top:10px"><h2 id="tally" aria-live="polite"></h2>
+        <div><label class="sr" for="sort">Trier les voix</label><select id="sort"><option value="">Ordre de départ</option><option value="rate">Mieux notées d'abord</option><option value="todo">Pas encore notées d'abord</option><option value="price">Moins chères d'abord</option><option value="speed">Plus rapides d'abord</option></select></div></div>
+      <ul class="list" id="clips"></ul>
+      <div class="fail" id="failed"></div>
+      <div class="row" style="margin-top:24px"><button class="b" id="again-best">Nouvel essai avec les mieux notées</button><button class="b" id="again-all">Reprendre toutes ces voix</button></div>
+    </div>
+  </div>
+</section>
+
+<section id="departager" hidden><div class="w">
+  <h1>Laquelle préfères-tu ?</h1>
+  <p class="soft" id="duel-info"></p>
+  <div class="duel" id="duel"></div>
+  <div class="row"><button class="b" id="tie">Aussi bonnes l'une que l'autre</button><button class="b" id="undo">Annuler le dernier choix</button></div>
+  <p class="soft" style="margin-top:14px"><kbd>A</kbd> <kbd>B</kbd> écouter <kbd>1</kbd> préférer A <kbd>2</kbd> préférer B <kbd>0</kbd> égalité</p>
+  <p id="duel-last" style="margin-top:14px" aria-live="polite"></p>
+</div></section>
+
+<section id="bilan" hidden><div class="w">
+  <div class="row"><button class="b" data-scope="one">Cette comparaison</button><button class="b" data-scope="all">Toutes mes comparaisons</button></div>
+  <div id="report" style="margin-top:20px"></div>
+</div></section>
+</main>
+
+<div class="go" id="go"><div class="w"><div><strong id="chosen"></strong><br><span id="cost" aria-live="polite"></span></div><button class="b hot" id="generate"></button></div></div>
+<p class="sr" id="say" aria-live="polite"></p>
+<script type="module" src="/static/app.js?v=__V__"></script>
+</body>
+</html>
