@@ -76,7 +76,23 @@ async def fetch_all(
             return name, {}
 
     pairs = await asyncio.gather(*(_one(n, p) for n, p in providers.items()))
-    return dict(pairs)
+    return _without_duplicates(dict(pairs))
+
+
+def _without_duplicates(
+    fetched: dict[str, dict[str, list[Voice]]],
+) -> dict[str, dict[str, list[Voice]]]:
+    """Drop OpenRouter models whose vendor is already served by its direct integration.
+
+    The direct one exposes the account's own voices, so it wins. If it has no key or is
+    failing, OpenRouter's copy stays: "elevenlabs/eleven-v4" remains testable.
+    """
+    if "openrouter" in fetched:
+        fetched["openrouter"] = {
+            model: voices for model, voices in fetched["openrouter"].items()
+            if not fetched.get(model.split("/", 1)[0])
+        }
+    return fetched
 
 
 # Single source of truth: ISO 639-1 code → (English name, representative ISO 3166-1
@@ -88,6 +104,7 @@ _LANGUAGES: dict[str, tuple[str, str | None]] = {
     "as": ("Assamese", "IN"), "az": ("Azerbaijani", "AZ"), "ba": ("Bashkir", "RU"),
     "be": ("Belarusian", "BY"), "bg": ("Bulgarian", "BG"), "bn": ("Bengali", "BD"),
     "bo": ("Tibetan", "CN"), "bs": ("Bosnian", "BA"), "ca": ("Catalan", "ES"),
+    "ceb": ("Cebuano", "PH"), "crs": ("Seychellois Creole", "SC"), "la": ("Latin", None),
     "cs": ("Czech", "CZ"), "cy": ("Welsh", "GB"), "da": ("Danish", "DK"),
     "de": ("German", "DE"), "dv": ("Divehi", "MV"), "el": ("Greek", "GR"),
     "en": ("English", "GB"), "eo": ("Esperanto", None), "es": ("Spanish", "ES"),

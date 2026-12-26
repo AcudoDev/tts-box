@@ -29,3 +29,17 @@ def test_live_rate_overrides_and_can_be_unknown():
     assert estimate_cost_usd("test-prov", "m", 2000) == 1.0
     set_rate("test-prov", "m", None)
     assert estimate_cost_usd("test-prov", "m", 2000) is None
+
+
+async def test_every_fixed_model_has_a_price(monkeypatch):
+    from datetime import date
+
+    from app.providers.azure import AzureSpeechProvider
+    from app.providers.cartesia import CartesiaProvider
+    from app.providers.murf import MurfProvider
+    from app.providers.openai import OpenAIProvider
+
+    monkeypatch.setattr("app.providers.openai._SHUTDOWN", date.max)
+    for cls in (AzureSpeechProvider, CartesiaProvider, MurfProvider, OpenAIProvider):
+        for model in await cls(api_key="k").list_models():
+            assert estimate_cost_usd(cls.name, model, 1000), (cls.name, model)

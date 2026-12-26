@@ -8,9 +8,10 @@ BASE = "https://api.cartesia.ai"
 API_VERSION = "2024-11-13"
 TIMEOUT = httpx.Timeout(30.0)
 
-# Vérifié le 2026-12-18 (docs.cartesia.ai) : sonic-3.6 = alias stable le plus récent.
+# Vérifié le 2026-12-26 (docs.cartesia.ai) : sonic-3.6 = alias stable le plus récent ;
+# sonic-3.5 et sonic-3 restent stables, sans date d'arrêt.
 # sonic / sonic-2 / sonic-turbo ont été arrêtés en 2026.
-_MODELS = ["sonic-3.6", "sonic-3.5"]
+_MODELS = ["sonic-3.6", "sonic-3.5", "sonic-3"]
 
 
 class CartesiaProvider(TTSProvider):

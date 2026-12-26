@@ -162,3 +162,15 @@ async def test_fetch_all_preserves_azure_per_model_buckets(az):
     assert std == {"fr-FR-DeniseNeural", "de-DE-KatjaNeural"}
     assert hd == {"fr-FR-Remy:DragonHDLatestNeural"}
     assert ml == {"fr-FR-VivienneMultilingualNeural"}
+
+
+@pytest.mark.parametrize("short_name,model", [
+    ("en-US-Ava:DragonHDLatestNeural", "neural-hd"),
+    ("de-DE-Conrad:DragonHDOmniLatestNeural", "neural-hd"),
+    ("en-US-Tiana:DragonHDFlashLatestNeural", "neural-hd-flash"),
+    ("en-US-Harper:MAI-Voice-2.1", "mai-voice"),
+    ("en-US-Harper:MAI-Voice-2.1-Flash", "mai-voice-flash"),
+])
+def test_model_of_voice(short_name, model):
+    from app.providers.azure import _model_of_voice
+    assert _model_of_voice(short_name) == model

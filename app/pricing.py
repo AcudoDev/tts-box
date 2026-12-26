@@ -5,7 +5,9 @@ Prices are USD per 1 000 characters of input text. They're approximations:
 - OpenAI gpt-4o-mini-tts is billed per audio token (rough char-based estimate).
 - OpenRouter and ElevenLabs rates are NOT listed here: their providers read them live from
   the provider's model catalogue and register them with `set_rate()` (see each provider).
-- Cartesia Sonic 3.x: no public per-character rate found (2026-12-18) → unpriced.
+- Cartesia bills 1 credit per character: rate of the Pro plan ($5 for 100K credits).
+
+Rates below were checked on 2026-12-26 on each vendor's pricing page (Azure: Retail Prices API).
 
 This is a comparison tool — relative numbers matter more than absolute precision.
 """
@@ -18,13 +20,22 @@ _PRICE_PER_1K_CHARS: dict[tuple[str, str], float] = {
     ("openai", "tts-1"):           0.015,   # $15/1M chars
     ("openai", "tts-1-hd"):        0.030,   # $30/1M chars
 
-    # --- Murf (Creator plan, ~$0.20/1k chars on subscription; Gen2 rate, Gen3 not published) ---
-    ("murf", "GEN3"): 0.200,
+    # --- Cartesia ---
+    ("cartesia", "sonic-3.6"): 0.050,
+    ("cartesia", "sonic-3.5"): 0.050,
+    ("cartesia", "sonic-3"):   0.050,
 
-    # --- Azure Speech (Neural Standard $16/1M chars on S0; F0 tier = 0.5M chars free/month) ---
-    ("azure", "neural-standard"):     0.016,
-    ("azure", "neural-hd"):           0.030,  # Dragon HD voices, premium tier
-    ("azure", "neural-multilingual"): 0.024,  # multilingual voices, slight premium
+    # --- Murf (pay as you go) ---
+    ("murf", "GEN3"):       0.030,
+    ("murf", "falcon-2.1"): 0.010,
+
+    # --- Azure Speech (S0; F0 tier = 0.5M chars free/month) ---
+    ("azure", "neural-standard"):     0.015,
+    ("azure", "neural-multilingual"): 0.015,  # same meter as standard neural voices
+    ("azure", "neural-hd"):           0.022,  # Dragon HD and HD Omni
+    ("azure", "neural-hd-flash"):     0.015,  # billed like standard neural voices
+    ("azure", "mai-voice"):           0.022,  # Microsoft's rate as listed on OpenRouter
+    ("azure", "mai-voice-flash"):     0.015,  # idem
 }
 
 

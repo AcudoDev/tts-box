@@ -11,9 +11,10 @@ BASE = "https://api.elevenlabs.io/v1"
 TIMEOUT = httpx.Timeout(30.0)
 
 # Models are read live from GET /v1/models (those with can_do_text_to_speech).
-# Price: credits per character = model_rates.character_cost_multiplier; $/credit depends
-# on the plan — we assume the Creator plan (~$0.22 per 1 000 credits).
-_USD_PER_1K_CREDITS = 0.22
+# Price: base API rate x model_rates.character_cost_multiplier. The base rate is the same
+# on every plan: $0.08 per 1 000 characters for v4, v3 and Multilingual v2, half that for
+# Turbo and Flash (elevenlabs.io/pricing/api, checked 2026-12-26).
+_USD_PER_1K_CHARS = 0.08
 _TTL_SECONDS = 3600.0
 
 
@@ -40,7 +41,7 @@ class ElevenLabsProvider(TTSProvider):
             mid = m["model_id"]
             models.append(mid)
             mult = (m.get("model_rates") or {}).get("character_cost_multiplier")
-            set_rate(self.name, mid, _USD_PER_1K_CREDITS * mult if mult is not None else None)
+            set_rate(self.name, mid, _USD_PER_1K_CHARS * mult if mult is not None else None)
         self._models, self._fetched_at = models, time.monotonic()
         return list(models)
 
