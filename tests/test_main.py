@@ -87,6 +87,7 @@ def test_catalog_filters_by_language_with_price(client):
     assert model["voices"][0] | {"oid": 0} == {
         "oid": 0, "id": "fr-FR-DeniseNeural", "name": "Denise", "gender": "female", "native": True}
     assert model["usd_per_1k"] > 0
+    assert model["date"] is None       # a family of voices has no single release date
     assert data["sample"].startswith("Bonjour")
 
 

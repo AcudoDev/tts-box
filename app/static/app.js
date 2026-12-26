@@ -123,6 +123,10 @@ const chosenOf = m => m.voices.filter(v => selected.has(token(m, v)));
 const activeTokens = () => catalog.models.flatMap(m => chosenOf(m).map(v => token(m, v)));
 const keyOf = m => `${m.provider}|${m.model}`;
 
+const DAY = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeZone: "UTC" });
+const dated = m => !m.date ? "date inconnue"
+  : (m.date.kind === "released" ? "sorti le " : "ajouté sur OpenRouter le ") + DAY.format(new Date(m.date.day)).replace(/^1 /, "1er ");
+
 function drawCatalog() {
   const q = $("search").value.trim().toLowerCase();
   const only = $("only").getAttribute("aria-pressed") === "true";
@@ -135,7 +139,12 @@ function drawCatalog() {
     if (only) voices = voices.filter(v => selected.has(token(m, v)));
     if (voices.length) rows.push({ m, voices, open: opened.has(keyOf(m)) || (q && !modelHit) });
   }
-  rows.sort((a, b) => ($("order").value === "price" ? (a.m.usd_per_1k ?? 1e9) - (b.m.usd_per_1k ?? 1e9) : 0)
+  const by = {
+    date: (a, b) => (b.date?.day || "").localeCompare(a.date?.day || ""),
+    price: (a, b) => (a.usd_per_1k ?? 1e9) - (b.usd_per_1k ?? 1e9),
+    editor: () => 0,
+  }[$("order").value];
+  rows.sort((a, b) => by(a.m, b.m)
     || a.m.editor.localeCompare(b.m.editor) || a.m.name.localeCompare(b.m.name));
 
   render($("catalog"), rows.map(({ m, voices, open }) => {
@@ -143,7 +152,7 @@ function drawCatalog() {
     const names = chosen.length > 1 ? plural(chosen.length, "voix choisie", "voix choisies") : "voix " + esc(voiceName(first.name));
     const via = m.provider === "openrouter" ? "" : ", accès direct";
     return `<li class="${chosen.length ? "on" : ""}"><div class="mod">
-      <label><input type="checkbox" data-k="m${k}" data-model="${k}" ${chosen.length ? "checked" : ""}><span><b>${esc(m.name)}</b><small>${esc(m.editor)}${via}, ${names}</small></span></label>
+      <label><input type="checkbox" data-k="m${k}" data-model="${k}" ${chosen.length ? "checked" : ""}><span><b>${esc(m.name)}</b><small>${esc(m.editor)}${via}, ${names}</small><small>${dated(m)}</small></span></label>
       <span class="num">${usd(perHour(m))}${perHour(m) ? "<br><small> par heure</small>" : ""}</span>
       ${m.voices.length > 1 ? `<button class="b" data-k="o${k}" data-open="${k}" aria-expanded="${!!open}">${m.voices.length} voix</button>` : "<span></span>"}
     </div>${open ? `<div class="vs"><ul>${voices.slice(0, SHOWN_VOICES).map(v => {
@@ -228,7 +237,9 @@ $("samples").addEventListener("click", e => {
 });
 $("search").addEventListener("input", drawCatalog);
 $("gender").addEventListener("change", drawCatalog);
-$("order").addEventListener("change", drawCatalog);
+$("order").value = store.get("order", "date");
+if (!$("order").value) $("order").value = "date";
+$("order").addEventListener("change", () => { store.set("order", $("order").value); drawCatalog(); });
 $("only").addEventListener("click", () => { toggle($("only")); drawCatalog(); });
 $("refresh").addEventListener("click", () => loadCatalog(true));
 $("lang").addEventListener("change", () => { store.set("language", $("lang").value); loadCatalog(); });
